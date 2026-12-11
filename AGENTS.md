@@ -9,7 +9,7 @@
 ## Build Conventions
 
 - 在仓库根目录通过 `./build.sh` 构建。发布镜像放在 `build/`，需要保留的中间产物放在 `workspace/build/`。根文件系统默认使用临时目录。
-- `kernel/linux/` 是内核源码目录，只有用户明确要求时才修改。打包使用已构建的 `workspace/build/linux-mt6895/`，打包逻辑和板级集成放在主仓库。
+- `kernel/linux/` 是内核源码目录，打包逻辑和板级集成放在主仓库。
 - Rubens 的板级配置、设备树覆写与内核片段必须放在 Rubens 专属文件中，严禁直接修改 Xaga 专属文件。
 - 引导参数统一维护在 `boot/bootargs`。固件、内核模块和设备服务由 sysmod 提供。systemd 生成器和 ALSA UCM 的符号链接由 `rootfs/install-glue.sh` 维护。
 
