@@ -6,6 +6,10 @@ U-Boot uses an embedded copy of its control DTB so that it can boot regardless o
 
 The Linux tree's marker writer identifies `log_store` at `0x7ffbf000` as non-secure reserved DRAM, inside the U-Boot MMU map. XAGR writes are deferred for this build. The adjacent firmware reservations and the separate `minirdump` at `0x48170000` are described in the control DT.
 
+## A/B boot success
+
+Rubens marks the current slot successful when U-Boot reaches its main loop, before the menu starts. It checks LK's `androidboot.slot_suffix` in the original initrd against the A/B record in `misc`. Invalid or conflicting records stay untouched. Once marked, the slot no longer loses retries on reboot, even if Linux later fails to start.
+
 ## Linux boot
 
 The three-second U-Boot menu defaults to extlinux on cust. The extlinux configuration has a single entry, `rubens`, with a three-second timeout. In U-Boot, `sysboot scsi 2:53 ext2 ${scriptaddr} /boot/extlinux/extlinux.conf` uses the ext filesystem reader. `cmd/sysboot.c` passes the selector to `fs_set_blk_dev`. In `disk/part.c`, a colon introduces a hexadecimal partition number (0x53 = 83), and a hash introduces a GPT name. The EFI menu entry loads the EFI-stub Image, initrd and board DTB from the same partition. The build renders both the extlinux APPEND line and the EFI path’s `/boot/bootenv.txt` from [bootargs](bootargs).
