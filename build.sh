@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean}'
+    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean}'
     echo 'The bionic target reads the Android 14 factory super.img from RUBENS_STOCK_SUPER.'
     echo 'Rootfs builds use /tmp by default. --no-tmp retains the trees under SCRATCH/rootfs.'
 }
@@ -12,7 +12,7 @@ for arg in "$@"; do
         --tmp) use_tmp=1 ;;
         --no-tmp) use_tmp=0 ;;
         --help|-h|help) usage; exit 0 ;;
-        bionic|initrd|boot|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean)
+        bionic|initrd|boot|linux|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean)
             [[ -z $target ]] || { usage >&2; exit 2; }
             target=$arg ;;
         *) usage >&2; exit 2 ;;
@@ -23,9 +23,16 @@ cd -- "$(dirname -- "$0")"
 DISTRO=$PWD
 OUT_DIR=$(realpath -m "${OUT_DIR:-$DISTRO/build}")
 SCRATCH=$(realpath -m "${SCRATCH:-$DISTRO/workspace/build}")
-RUBENS_BASE=$(realpath -m "${RUBENS_BASE:-$SCRATCH/base}")
+if [[ -z ${RUBENS_BASE:-} ]]; then
+    if [[ -d $SCRATCH/base ]]; then RUBENS_BASE=$SCRATCH/base
+    elif [[ -d $DISTRO/../sirius-distro/workspace/build/base ]]; then RUBENS_BASE=$DISTRO/../sirius-distro/workspace/build/base
+    else RUBENS_BASE=$SCRATCH/base; fi
+fi
+RUBENS_BASE=$(realpath -m "$RUBENS_BASE")
+RUBENS_MIRROR=${RUBENS_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn}
+KERNEL_OUT=$(realpath -m "${KERNEL_OUT:-$SCRATCH/linux-mt6895}")
 TAG=$(date +%Y%m%d)
-export OUT_DIR SCRATCH RUBENS_BASE
+export OUT_DIR SCRATCH RUBENS_BASE RUBENS_MIRROR KERNEL_OUT
 export TMPDIR=${TMPDIR:-$SCRATCH/tmp}
 mkdir -p "$OUT_DIR" "$SCRATCH" "$TMPDIR"
 as_root() {
@@ -76,7 +83,20 @@ cmd_boot() {
     OUT="$SCRATCH/uboot" IMG="$OUT_DIR/boot.img" uboot/rubens-build.sh
     fix_owner "$OUT_DIR/boot.img"
 }
+cmd_linux() {
+    local ksrc=$DISTRO/kernel/linux
+    if [[ ! -f $KERNEL_OUT/.config ]]; then
+        mkdir -p "$KERNEL_OUT"
+        make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 defconfig
+        "$ksrc/scripts/kconfig/merge_config.sh" -m -O "$KERNEL_OUT" \
+            "$KERNEL_OUT/.config" "$ksrc/arch/arm64/configs/rubens.config"
+        make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 olddefconfig
+    fi
+    make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 -j"$(nproc)" Image dtbs modules
+}
 cmd_kernel() {
+    cmd_linux
+    python3 "$DISTRO/scripts/ensure-vaapi-cc.py"
     python3 kernel/build-kernel-img.py
     if [[ -n ${OUT:-} ]]; then fix_owner "$OUT" "${OUT%.img}.tar.xz"
     else fix_owner "$OUT_DIR"/kernel-*.{img,tar.xz}; fi
@@ -134,6 +154,7 @@ case $target in
             "${RUBENS_STOCK_SUPER:?set to the Rubens OS2 Android 14 stock super.img}" "$SCRATCH" ;;
     initrd) cmd_initrd ;;
     boot) cmd_boot ;;
+    linux) cmd_linux ;;
     kernel|sysmod) cmd_kernel ;;
     rootfs-gnome|rootfs-server) cmd_rootfs "${target#rootfs-}" ;;
     all) cmd_initrd; cmd_boot; cmd_kernel; cmd_rootfs gnome; cmd_rootfs server ;;

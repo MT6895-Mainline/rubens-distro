@@ -48,7 +48,7 @@ HOSTS
 }
 
 rubens_apt_mirror() {
-    local mirror=${RUBENS_MIRROR:-https://deb.debian.org}
+    local mirror=${RUBENS_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn}
     local security=${RUBENS_SECURITY_MIRROR:-${mirror%/}/debian-security}
     local apt=$R/etc/apt
     mkdir -p "$apt"/{sources.list.d,preferences.d}

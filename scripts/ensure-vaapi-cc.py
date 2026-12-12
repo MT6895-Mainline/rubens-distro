@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Ensure an AArch64 user-space C compiler wrapper exists for VA-API builds."""
+import lzma
+import os
+import platform
+import subprocess
+import tempfile
+import urllib.request
+from pathlib import Path
+
+PACKAGES = {
+    "libc6",
+    "libc6-dev",
+    "linux-libc-dev",
+    "libva-dev",
+    "libva2",
+    "libva-drm2",
+    "libdrm-dev",
+    "libdrm-common",
+}
+
+
+def host_cc_ready() -> bool:
+    probe = "#include <stdlib.h>\n#include <va/va.h>\n"
+    res = subprocess.run(
+        ["aarch64-linux-gnu-gcc", "-E", "-x", "c", "-"],
+        input=probe,
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
+
+
+def main() -> None:
+    if platform.machine() in ("aarch64", "arm64"):
+        return
+    if os.environ.get("VAAPI_CC"):
+        return
+
+    distro = Path(__file__).resolve().parents[1]
+    scratch = Path(os.environ.get("SCRATCH", distro / "workspace/build")).resolve()
+    vaapi_cc = scratch / "vaapi-cc"
+    if vaapi_cc.is_file():
+        return
+    if host_cc_ready():
+        return
+
+    mirror = os.environ.get("RUBENS_MIRROR", "https://mirrors.tuna.tsinghua.edu.cn").rstrip("/")
+    if not mirror.endswith("/debian"):
+        mirror = f"{mirror}/debian"
+    sysroot = scratch / "vaapi-sysroot"
+    sysroot.mkdir(parents=True, exist_ok=True)
+
+    print(f"Preparing AArch64 VA-API sysroot in {sysroot} ...", flush=True)
+    with urllib.request.urlopen(f"{mirror}/dists/trixie/main/binary-arm64/Packages.xz") as r:
+        data = lzma.decompress(r.read()).decode("utf-8", errors="replace")
+
+    found = {}
+    for block in data.split("\n\n"):
+        pkg = fn = None
+        for line in block.splitlines():
+            if line.startswith("Package: "):
+                pkg = line[9:].strip()
+            elif line.startswith("Filename: "):
+                fn = line[10:].strip()
+        if pkg in PACKAGES and fn:
+            found[pkg] = fn
+
+    missing = PACKAGES - found.keys()
+    if missing:
+        raise RuntimeError(f"Missing packages in Debian trixie arm64 index: {sorted(missing)}")
+
+    with tempfile.TemporaryDirectory(dir=scratch) as td:
+        tmp = Path(td)
+        for pkg, fn in sorted(found.items()):
+            deb = tmp / f"{pkg}.deb"
+            print(f"  fetching {pkg}...", flush=True)
+            urllib.request.urlretrieve(f"{mirror}/{fn}", deb)
+            extract_dir = tmp / pkg
+            extract_dir.mkdir()
+            subprocess.run(["ar", "x", str(deb)], cwd=extract_dir, check=True)
+            data_tar = next(extract_dir.glob("data.tar.*"))
+            subprocess.run(["tar", "-xf", str(data_tar), "-C", str(sysroot)], check=True)
+
+    lib_link = sysroot / "lib"
+    if not lib_link.exists() and not lib_link.is_symlink():
+        lib_link.symlink_to("usr/lib")
+
+    atomic_stub = sysroot / "usr/lib/aarch64-linux-gnu/libatomic_asneeded.a"
+    if not atomic_stub.exists():
+        subprocess.run(["aarch64-linux-gnu-ar", "rcs", str(atomic_stub)], check=True)
+
+    vaapi_cc.write_text(
+        f"""#!/usr/bin/env bash
+SYSROOT={sysroot}
+exec aarch64-linux-gnu-gcc \\
+    --sysroot="$SYSROOT" \\
+    -B"$SYSROOT/usr/lib/aarch64-linux-gnu" \\
+    -isystem "$SYSROOT/usr/include/aarch64-linux-gnu" \\
+    -isystem "$SYSROOT/usr/include" \\
+    -L"$SYSROOT/usr/lib/aarch64-linux-gnu" \\
+    -L"$SYSROOT/lib/aarch64-linux-gnu" \\
+    -Wl,-rpath-link,"$SYSROOT/lib/aarch64-linux-gnu" \\
+    -Wl,-rpath-link,"$SYSROOT/usr/lib/aarch64-linux-gnu" \\
+    "$@"
+"""
+    )
+    vaapi_cc.chmod(0o755)
+    print(f"Created {vaapi_cc}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

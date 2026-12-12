@@ -1,3 +1,4 @@
 /build/
 /workspace/
 /boot/base/*.img
+__pycache__/
