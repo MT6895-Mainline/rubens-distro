@@ -176,10 +176,10 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
 fi
 
 check_psnr() {
-    local hw_yuv=$1 sw_yuv=$2 size=$3 min_mode=$4
+    local hw_yuv=$1 sw_yuv=$2 size=$3 min_mode=$4 fmt=${5:-yuv420p}
     local avg
-    avg=$(ffmpeg -nostdin -f rawvideo -pix_fmt yuv420p -s "$size" -i "$hw_yuv" \
-        -f rawvideo -pix_fmt yuv420p -s "$size" -i "$sw_yuv" \
+    avg=$(ffmpeg -nostdin -f rawvideo -pix_fmt "$fmt" -s "$size" -i "$hw_yuv" \
+        -f rawvideo -pix_fmt "$fmt" -s "$size" -i "$sw_yuv" \
         -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([^ ]*\).*/\1/p' | tail -n 1)
     [ -n "$avg" ] || return 1
     if [ "$min_mode" = "inf" ]; then
@@ -195,6 +195,47 @@ PY
     echo "$avg"
 }
 
+mm21_export_test() {
+    local bs=$1 frames=$2 log="$TMP/prime.log" count
+    # A null sink alone can discard a VA surface without ever importing it.
+    # Require one direct DRM mapping with the MTK modifier for every frame.
+    if (unset MTK_VCP_VA_CAPTURE
+        MTK_VCP_VA_DEBUG=1 ffmpeg -nostdin -xerror -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
+            -hwaccel_output_format vaapi -i "$bs" \
+            -vf 'hwmap=mode=read+direct,format=drm_prime' -f null -) >"$log" 2>&1; then
+        count=$(grep -c 'export.*tiled .*mod=0xb00000000000001' "$log")
+        if [ "$count" -eq "$frames" ]; then
+            ok "FFmpeg MM21 to DRM PRIME" "$count frames"
+            return
+        fi
+    fi
+    if [ "$VERBOSE" -eq 1 ]; then cat "$log" >&2; fi
+    fail "FFmpeg MM21 to DRM PRIME" "expected $frames tiled exports"
+}
+
+mml_readback_test() {
+    local bs=$1 ref=$2 frames=$3 count before after
+    local hw="$TMP/mml.yuv"
+    count=/sys/bus/platform/devices/1f800000.mml/mm21_frames
+    # Older kernels and explicit software fallback have no active MML path.
+    if [ ! -r "$count" ] || [ "$(cat /sys/module/mtk_vcp_vdec/parameters/mml_detile 2>/dev/null)" != Y ]; then
+        echo "SKIP  MML linear capture (unavailable or disabled)"
+        return
+    fi
+    before=$(cat "$count")
+    if MTK_VCP_VA_CAPTURE=nv12 run_cmd ffmpeg -nostdin -y -xerror -hwaccel vaapi \
+            -hwaccel_device "$DRM_DEV" -hwaccel_output_format vaapi -i "$bs" \
+            -vf 'hwdownload,format=nv12,format=yuv420p' -f rawvideo "$hw" &&
+       cmp -s "$hw" "$ref"; then
+        after=$(cat "$count")
+        if [ "$((after - before))" -eq "$frames" ]; then
+            ok "MML MM21 to NV12" "$frames hardware conversions, pixel match"
+            return
+        fi
+    fi
+    fail "MML MM21 to NV12" "conversion count or pixel mismatch"
+}
+
 vaapi_dec_test() {
     local label=$1 size=$2 frames=$3 enc_opts=$4 ext=$5 min_psnr=$6
     local bs="$TMP/in_${label}.${ext}"
@@ -208,8 +249,13 @@ vaapi_dec_test() {
         fail "VAAPI decode $label" "sw decode failed"
         return
     fi
-    if ! MTK_VCP_VA_CAPTURE=nv12 run_cmd ffmpeg -nostdin -y -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
-        -hwaccel_output_format vaapi -i "$bs" -vf 'hwdownload,format=nv12,format=yuv420p' -f rawvideo "$hw"; then
+    if [ "$label" = h264 ]; then
+        mm21_export_test "$bs" "$frames"
+        mml_readback_test "$bs" "$sw" "$frames"
+    fi
+    if ! run_cmd ffmpeg -nostdin -y -xerror -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
+        -hwaccel_output_format vaapi -i "$bs" \
+        -vf 'hwdownload,format=nv12,format=yuv420p' -f rawvideo "$hw"; then
         fail "VAAPI decode $label" "hw decode failed"
         return
     fi
@@ -224,6 +270,23 @@ vaapi_dec_test() {
         ok "VAAPI decode $label ($size)" "PSNR=$psnr"
     else
         fail "VAAPI decode $label ($size)" "PSNR check failed"
+    fi
+}
+
+cpu_readback_test() {
+    # With a single decoder thread FFmpeg must read the current frame
+    # before it can submit the next dependent picture. Exercise repeated
+    # drain/resume and surface reuse without an explicit hwdownload filter.
+    local bs="$TMP/ordered.h264" hw="$TMP/ordered.hw" sw="$TMP/ordered.sw"
+    if run_cmd ffmpeg -nostdin -y -f lavfi -i 'testsrc2=size=320x192:rate=30' \
+            -frames:v 8 -c:v libx264 -bf 0 -refs 1 -f h264 "$bs" &&
+       run_cmd ffmpeg -nostdin -y -xerror -i "$bs" -pix_fmt nv12 -f rawvideo "$sw" &&
+       run_cmd timeout 12s ffmpeg -nostdin -y -xerror -threads 1 -hwaccel vaapi \
+            -hwaccel_device "$DRM_DEV" -i "$bs" -pix_fmt nv12 -f rawvideo "$hw" &&
+       [ "$(stat -c%s "$hw")" = "$((320 * 192 * 3 / 2 * 8))" ] && cmp -s "$hw" "$sw"; then
+        ok "VAAPI single-thread CPU readback" "8 frames, pixel match"
+    else
+        fail "VAAPI single-thread CPU readback" "decode, timeout or pixel mismatch"
     fi
 }
 
@@ -272,7 +335,7 @@ enc_test() {
     fi
     if [ "$mode" = "vaapi" ]; then
         if ! run_cmd ffmpeg -nostdin -y -f rawvideo -pix_fmt nv12 -s "$size" -i "$raw" \
-            -vaapi_device "$DRM_DEV" -vf 'format=nv12,hwupload' -c:v "$codec" "$out"; then
+            -vaapi_device "$DRM_DEV" -vf 'format=nv12,hwupload' -c:v "$codec" -b:v 12M "$out"; then
             fail "Encode $label ($codec)" "vaapi encode failed"
             return
         fi
@@ -289,11 +352,14 @@ enc_test() {
         return
     fi
     if [ "$rt_vaapi" = "1" ]; then
-        if MTK_VCP_VA_CAPTURE=nv12 run_cmd ffmpeg -nostdin -y -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
-            -hwaccel_output_format vaapi -i "$out" -vf 'hwdownload,format=nv12,format=yuv420p' -f rawvideo "$rt" && [ -s "$rt" ]; then
-            ok "Encode+roundtrip $label ($codec)" "bitstream=${sz}B"
+        local psnr
+        if run_cmd ffmpeg -nostdin -y -xerror -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
+            -hwaccel_output_format vaapi -i "$out" -vf 'hwdownload,format=nv12' -f rawvideo "$rt" &&
+           [ "$(stat -c%s "$rt")" = "$(stat -c%s "$raw")" ] &&
+           psnr=$(check_psnr "$rt" "$raw" "$size" 30 nv12); then
+            ok "Encode+roundtrip $label ($codec)" "bitstream=${sz}B PSNR=$psnr"
         else
-            fail "Encode+roundtrip $label ($codec)" "roundtrip decode failed"
+            fail "Encode+roundtrip $label ($codec)" "decode, frame count or PSNR check failed"
         fi
     else
         ok "Encode $label ($codec)" "bitstream=${sz}B"
@@ -301,18 +367,24 @@ enc_test() {
 }
 
 echo "=== Hardware decode checks ==="
-vaapi_dec_test "h264" "1920x1080" 10 "-c:v libx264 -pix_fmt yuv420p -f h264" "h264" "inf"
+vaapi_dec_test "h264" "1920x1080" 32 "-c:v libx264 -bf 3 -pix_fmt yuv420p -f h264" "h264" "inf"
 vaapi_dec_test "hevc" "640x480" 10 "-c:v libx265 -pix_fmt yuv420p -f hevc" "hevc" "inf"
 
 if [ "$QUICK" -eq 0 ]; then
+    cpu_readback_test
+    # MM21 uses the coded pitch 2464 here even when G_FMT reports width 2496.
+    vaapi_dec_test "h264-wide" "2460x1080" 32 "-c:v libx264 -preset veryfast -bf 3 -pix_fmt yuv420p -f h264" "h264" "inf"
     vaapi_dec_test "vp9" "640x480" 10 "-c:v libvpx-vp9 -pix_fmt yuv420p -f ivf" "ivf" "inf"
     vaapi_dec_test "mpeg2" "640x480" 10 "-c:v mpeg2video -pix_fmt yuv420p -f mpeg2video" "m2v" "60"
 
     if run_cmd ffmpeg -nostdin -y -f lavfi -i testsrc2=size=640x480:rate=30 -frames:v 8 -c:v libx265 -pix_fmt yuv420p10le -f hevc "$TMP/hevc10.hevc" && \
-       run_cmd ffmpeg -nostdin -y -hwaccel vaapi -hwaccel_device "$DRM_DEV" -hwaccel_output_format vaapi -i "$TMP/hevc10.hevc" -f null -; then
-        ok "VAAPI zero-copy decode hevc-main10 (640x480)" "ok"
+       run_cmd ffmpeg -nostdin -y -xerror -hwaccel vaapi -hwaccel_device "$DRM_DEV" \
+           -hwaccel_output_format vaapi -i "$TMP/hevc10.hevc" -vf 'hwdownload,format=p010le' -f rawvideo "$TMP/hw.p010" &&
+       run_cmd ffmpeg -nostdin -y -i "$TMP/hevc10.hevc" -pix_fmt p010le -f rawvideo "$TMP/sw.p010" &&
+       [ -s "$TMP/hw.p010" ] && cmp -s "$TMP/hw.p010" "$TMP/sw.p010"; then
+        ok "VAAPI P010 decode hevc-main10 (640x480)" "pixel match"
     else
-        fail "VAAPI zero-copy decode hevc-main10 (640x480)" "failed"
+        fail "VAAPI P010 decode hevc-main10 (640x480)" "failed"
     fi
 
     v4l2_dec_test "vp8" "640x480" 10 "-c:v libvpx -pix_fmt yuv420p -f ivf" "vp8_v4l2m2m" "ivf" "inf"
@@ -321,7 +393,7 @@ if [ "$QUICK" -eq 0 ]; then
 fi
 
 echo "=== Hardware encode checks ==="
-enc_test "h264-vaapi" "h264_vaapi" "vaapi" "640x480" 10 "h264" 1
+enc_test "h264-vaapi" "h264_vaapi" "vaapi" "1920x1080" 16 "h264" 1
 enc_test "hevc-vaapi" "hevc_vaapi" "vaapi" "640x480" 10 "hevc" 1
 if [ "$QUICK" -eq 0 ]; then
     enc_test "h264-v4l2" "h264_v4l2m2m" "v4l2" "640x480" 10 "h264" 0

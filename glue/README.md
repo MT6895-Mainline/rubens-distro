@@ -30,6 +30,28 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 - **TEE.** The Rubens kernel builds `drivers/tee/teei/isee.ko` with `CONFIG_MICROTRUST_TEE_SUPPORT=m`. The fingerprint service loads it before starting the stock `teei_daemon`.
 - **Early boot.** Upstream initramfs provided the nvdata filenames, partition defaults and timing of firmware requests. The Rubens kernel's own provisioning helper documents its BT byte order. [MT6895 initramfs](https://github.com/MT6895-Mainline/initramfs)
 
+## FFmpeg hardware decode
+
+Both rootfs flavors install FFmpeg. Use `-hwaccel vaapi` to enable hardware decode and `-hwaccel_output_format vaapi` to keep decoded frames in hardware surfaces. The self-test uses `/dev/dri/renderD128` by default. Set `RUBENS_DRM_DEV` to select a different render node for the test.
+
+```sh
+ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -f null -
+ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -vf 'hwmap=mode=read+direct,format=drm_prime' -f null -
+ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -vf 'hwdownload,format=nv12' -f rawvideo frames.nv12
+/mnt/sysmod/glue/scripts/rubens-vcodec-test
+```
+
+The first two examples keep 8-bit H.264, HEVC and MPEG-2 in MM21 on Rubens. The second exports DMA-BUFs with the MediaTek tiling modifier. The third downloads linear pixels for CPU filters. VP9 uses NV12. HEVC Main10 uses P010 and requires `format=p010le` for downloads. Set `MTK_VCP_VA_CAPTURE=nv12` for clients that require linear capture.
+
+On Rubens, V4L2 NV12 and NV12M capture use the MediaTek MML driver to convert MM21 while the VCP decodes the next frame. MML normally uses two MDPSYS1 pipes for coded widths of 1280 pixels or more. Smaller frames usually use one pipe. Direct MM21 export skips conversion. A download from an existing tiled VA surface still uses the CPU. For repeated linear downloads or a V4L2 encoder, request NV12 at decoder setup so the kernel can overlap conversion with decoding.
+
+```sh
+MTK_VCP_VA_CAPTURE=nv12 ffmpeg -hwaccel vaapi -i input.mp4 -an -pix_fmt nv12 -c:v h264_v4l2m2m -b:v 12M output.mp4
+cat /sys/bus/platform/devices/1f800000.mml/mm21_frames
+```
+
+The counter increments once per frame after all selected pipes finish. By default MML requests immediate completion. Set `MTK_VCP_VA_OP_RATE` to an explicit target in frames per second to give the MML driver a frame deadline through the V4L2 decode operation rate control. Unavailable hardware, unsuitable buffer layouts and conversion failures fall back to software. Set `mtk_vcp_vdec.mml_detile=0` to disable the hardware conversion for comparisons.
+
 ## Rubens Bionic runtime
 
 The sysmod builder includes the 32-bit and 64-bit Android 14 Bionic runtime and VNDK 31 support libraries from `bionic/rubens-android14.tar.xz`. This 3.8 MiB archive was prepared from Rubens OS2.0.10.0.ULNCNXM. It includes the platform notices and both APEX notices under `system/etc`. Device executables, trusted applications and vendor libraries are loaded from the handset's active slot.
