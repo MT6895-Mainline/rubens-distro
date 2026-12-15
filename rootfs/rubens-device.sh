@@ -21,7 +21,7 @@ case $RUBENS_MESA_BACKPORTS in
     0) ;;
     *) echo "RUBENS_MESA_BACKPORTS must be 0 or 1" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
-RUBENS_BASE_PKGS=${RUBENS_BASE_PKGS:-"sudo openssh-server network-manager dnsmasq-base nano wpasupplicant bluez wireless-tools iw pipewire wireplumber pipewire-alsa pipewire-pulse vainfo $RUBENS_AUDIO_PKGS $RUBENS_VULKAN_PKGS $RUBENS_MESA_SEL systemd-timesyncd systemd-resolved util-linux-extra e2fsprogs f2fs-tools cpio python3 dmsetup udev kmod libpam-systemd dbus-user-session iproute2 ca-certificates"}
+RUBENS_BASE_PKGS=${RUBENS_BASE_PKGS:-"sudo openssh-server network-manager dnsmasq-base nano wpasupplicant bluez wireless-tools iw pipewire wireplumber pipewire-alsa pipewire-pulse vainfo ffmpeg $RUBENS_AUDIO_PKGS $RUBENS_VULKAN_PKGS $RUBENS_MESA_SEL systemd-timesyncd systemd-resolved util-linux-extra e2fsprogs f2fs-tools cpio python3 dmsetup udev kmod libpam-systemd dbus-user-session iproute2 ca-certificates"}
 RUBENS_BASE_UNITS=${RUBENS_BASE_UNITS:-"ssh systemd-networkd systemd-resolved bluetooth systemd-timesyncd NetworkManager"}
 RUBENS_GNOME_PKGS="gnome-core gdm3 libglib2.0-bin fprintd libpam-fprintd bubblewrap fonts-noto-cjk python3-gi gir1.2-gtk-3.0 pkexec"
 RUBENS_SERVER_PKGS="evtest rfkill kbd libdrm2 qt6-qpa-plugins qt6-svg-plugins qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-templates qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-window fonts-dejavu-core libegl1 libgles2 libgl1 libgl1-mesa-dri libegl-mesa0"
