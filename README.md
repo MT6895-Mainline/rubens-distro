@@ -39,8 +39,6 @@ At runtime the system depends on the following stock partitions **read-only** (t
 | `vcp_a` / `vcp_b`                | Read read-only by `rubens-vendor-firmware.service`; provides the VCP video codec firmware                |
 | `nvdata` (`/dev/disk/by-partlabel/nvdata`)           | Mounted read-only by initrd; provides factory Wi-Fi calibration and the Bluetooth MAC address             |
 
-
-
 > [!WARNING]
 > Flashing `userdata` erases all data on that partition. Also back up the factory calibration/baseband partitions beforehand, just in case (`persist`, `nvram`, `nvdata`, `modem`, `expdb`).
 
@@ -173,12 +171,12 @@ Refer to [docs/BUILDING.md](docs/BUILDING.md).
 
 Thanks to the following projects and materials:
 
-- vendor Android kernel (MT6895, LineageOS 23.0): https://github.com/ProjectRubens/android_kernel_xiaomi_mt6895
-- device tree for Redmi K50 (rubens): https://github.com/Redmi-K50/device_xiaomi_rubens , based on https://github.com/wbs306/device_xiaomi_xaga
-- kernel upstream for MT6895: https://github.com/MT6895-Mainline/linux
+- vendor Android kernel (MT6895, LineageOS 23.0): <https://github.com/ProjectRubens/android_kernel_xiaomi_mt6895>
+- device tree for Redmi K50 (rubens): <https://github.com/Redmi-K50/device_xiaomi_rubens> , based on <https://github.com/wbs306/device_xiaomi_xaga>
+- kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux>
 
 ### Other upstream dependencies
 
-- U-Boot: https://github.com/rubens-mt6895-mainline/u-boot (branch `rubens/bringup`)
-- Orbital (server panel): https://github.com/AthBe1337/Orbital
+- U-Boot: <https://github.com/MT6895-Mainline/u-boot> (branch `rubens/bringup`)
+- Orbital (server panel): <https://github.com/AthBe1337/Orbital>
 - base system: Debian 13 (Trixie) arm64

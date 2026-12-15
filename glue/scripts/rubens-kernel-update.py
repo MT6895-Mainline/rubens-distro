@@ -22,7 +22,7 @@ from urllib.request import Request, urlopen
 
 
 PROGRAM = "rubens-kernel-update.py"
-REPOSITORY = "rubens-mt6895-mainline/rubens-distro"
+REPOSITORY = "MT6895-Mainline/rubens-distro"
 STORE = Path("/mnt/sysmod")
 TARGET = Path("/dev/disk/by-partlabel/cust")
 RUN = Path("/run")

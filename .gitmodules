@@ -1,11 +1,11 @@
 [submodule "uboot"]
 	path = uboot
-	url = https://github.com/rubens-mt6895-mainline/u-boot.git
+	url = https://github.com/MT6895-Mainline/u-boot.git
 	branch = rubens/bringup
 
 [submodule "linux"]
 	path = kernel/linux
-	url = https://github.com/rubens-mt6895-mainline/linux
+	url = https://github.com/57UU/linux-rubens.git
 	branch = port/rubens-clean
 [submodule "k50-fingerprint"]
 	path = src/rubens-fpc
@@ -13,5 +13,5 @@
 	branch = main
 [submodule "vaapi-mtk-vcp"]
 	path = src/vaapi-mtk-vcp
-	url = https://github.com/rubens-mt6895-mainline/vaapi-mtk-vcp.git
-	branch = main
+	url = https://github.com/MT6895-Mainline/vaapi-mtk-vcp.git
+	branch = rubens
