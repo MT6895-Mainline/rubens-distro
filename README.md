@@ -89,8 +89,8 @@ sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py -f kernel-<version>.tar.xz
 
 ## Status
 
-> [!NOTE]
-> Migration to mainline kernel is in progress.
+> [!WARNING]
+> Migration to mainline kernel is in progress. Table below may not work as expected.
 
 | Components | Status | Note |
 | --- | --- | --- |
