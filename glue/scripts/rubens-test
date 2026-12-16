@@ -36,7 +36,19 @@ check 'Haptics input' grep -qx awinic_haptic /sys/class/input/input*/name
 check 'SoC thermal zones' test -r /sys/class/thermal/thermal_zone1/temp
 check 'IR TX lirc' test -c /dev/lirc0 -a -d /sys/class/rc/rc0
 check 'VCP remoteproc' test -r /sys/class/remoteproc/remoteproc0/state
-check 'Video codec nodes' test -c /dev/video4 -a -c /dev/video5
+# Camera drivers and probe order can change the V4L2 device numbers.
+decoder=
+encoder=
+for video in /sys/class/video4linux/video[0-9]*; do
+    [ -r "$video/name" ] || continue
+    IFS= read -r name < "$video/name" || continue
+    case "$name" in
+        mtk-vcp-dec) decoder=/dev/${video##*/} ;;
+        mtk-vcodec-enc) encoder=/dev/${video##*/} ;;
+    esac
+done
+check "Video codec nodes (DEC=${decoder:-missing} ENC=${encoder:-missing})" \
+    test -c "$decoder" -a -c "$encoder"
 check 'Battery charge control' test -w /sys/class/power_supply/bq28z610-0/charge_control_end_threshold
 check 'Step counter IIO' sh -c 'cat /sys/bus/iio/devices/iio:device4/in_count_raw >/dev/null'
 check 'Camera V4L2 nodes' test -c /dev/video0 -a -c /dev/video1 -a -c /dev/video2 -a -c /dev/video3
