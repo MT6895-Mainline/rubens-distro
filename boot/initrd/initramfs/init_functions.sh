@@ -9,7 +9,7 @@ start_rootfs_init() {
     done
     set -- "$1" /sbin/init
     case "$unit" in
-        rubens-server.target|server.target)
+        rubens-server.target)
             if [ -f "$1/etc/systemd/system/rubens-server.target" ]; then
                 set -- "$@" --unit=rubens-server.target
             else

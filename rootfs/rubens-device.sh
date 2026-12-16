@@ -158,7 +158,7 @@ rubens_install_ui() {
         install -Dm644 "$DISTRO/rootfs/powerkey-pkg/60-rubens-gnome.conf" "$R/etc/systemd/logind.conf.d/60-rubens-gnome.conf"
         install -Dm644 "$DISTRO/rootfs/powerkey-pkg/rubens-powerkey.service" "$R/etc/systemd/user/rubens-powerkey.service"
     fi
-    systemctl --root="$R" enable rubens-server.target orbital.service
+    systemctl --root="$R" enable orbital.service
     systemctl --root="$R" set-default "$default"
 }
 

@@ -34,7 +34,7 @@ Mesa backports are enabled by default, pinning the Mesa library/driver group tog
 
 ## Targets and power key
 
-Both images install the common and server packages, `/opt/orbital`, `orbital.service`, and `rubens-server.target` with alias `server.target`. Only the custom target wants Orbital. The standalone server defaults to that target. GNOME adds its packages, GDM and a user-session power-key helper, and defaults to `graphical.target`.
+Both images install the common and server packages, `/opt/orbital`, `orbital.service`, and `rubens-server.target`. Only `rubens-server.target` starts Orbital. The Server image defaults to that target. GNOME adds its packages, GDM and a user-session power-key helper, and defaults to `graphical.target`.
 
 On GNOME userdata, `sudo systemctl isolate rubens-server.target` stops the display manager and takes the dashboard live. `sudo systemctl isolate graphical.target` returns to GDM. Both targets retain the multi-user services. Isolation changes the running mode until reboot. To set the default for future boots, run `sudo systemctl set-default rubens-server.target` or, on GNOME userdata, `sudo systemctl set-default graphical.target`.
 

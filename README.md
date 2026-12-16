@@ -137,16 +137,7 @@ sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py -f kernel-<version>.tar.xz
 
 ## Switching Between Orbital and GNOME
 
-The GNOME rootfs also ships the Orbital panel, so you can switch with the following commands:
-
-Note that the Server flavor does not come with GNOME.
-
-```sh
-sudo systemctl isolate server.target       # Stop GDM, start Orbital
-sudo systemctl isolate graphical.target    # Stop Orbital, start GDM
-```
-
-Change the default boot target (`server.target` is an alias of `rubens-server.target`):
+On the GNOME image, use `systemctl set-default` to choose between the Orbital dashboard and GNOME at boot. The Server image includes only Orbital.
 
 ```sh
 sudo systemctl set-default rubens-server.target   # Boot straight into Orbital

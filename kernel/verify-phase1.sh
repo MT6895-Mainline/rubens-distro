@@ -158,6 +158,7 @@ normal=$(printf '%s\n' "$work/rootfs" /sbin/init)
 test "$(init_args 'systemd.unit=rubens-server.target')" = "$normal"
 touch "$work/rootfs/etc/systemd/system/rubens-server.target"
 test "$(init_args "$args")" = "$normal"
+test "$(init_args "$args systemd.unit=server.target")" = "$normal"
 test "$(init_args "$args systemd.unit=rubens-server.target")" = "$normal"$'\n--unit=rubens-server.target'
 mkdir "$work/udc"
 "${runner[@]}" "$work/initrd/bin/busybox" sh -ec '

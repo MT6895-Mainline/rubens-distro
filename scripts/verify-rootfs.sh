@@ -88,11 +88,12 @@ for flavor in server gnome; do
     test -x "$R/opt/orbital/Orbital"
     cmp "$R/opt/orbital/Orbital" rootfs/orbital-pkg/Orbital
     cmp "$R/opt/orbital/run.sh" rootfs/orbital-pkg/run.sh
-    test -L "$units/server.target"
+    test ! -L "$units/server.target"
+    test ! -e "$units/server.target"
     test -L "$units/rubens-server.target.wants/orbital.service"
     test ! -L "$units/multi-user.target.wants/orbital.service"
     test ! -L "$units/graphical.target.wants/orbital.service"
-    systemctl --root="$R" is-enabled --quiet rubens-server.target orbital.service
+    systemctl --root="$R" is-enabled --quiet orbital.service
     default=rubens-server.target
     if [[ $flavor == gnome ]]; then
         default=graphical.target
@@ -109,7 +110,7 @@ for flavor in server gnome; do
         grep -Fxq 'Conflicts=graphical.target gdm.service display-manager.service' "$units/$file"
     done
     if (( analyze )); then
-        systemd-analyze --root="$R" --man=no --generators=no verify rubens-server.target server.target orbital.service graphical.target
+        systemd-analyze --root="$R" --man=no --generators=no verify rubens-server.target orbital.service graphical.target
     fi
     rootfs/pack-image.sh --check "$R"
 done
