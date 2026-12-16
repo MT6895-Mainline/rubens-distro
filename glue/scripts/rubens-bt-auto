@@ -26,9 +26,9 @@ for _ in $(seq 1 30); do
 done
 
 enable_le_event_masks() {
-    # btmtk clears HCI_SETUP for Android vendor-lib compatibility, so Linux
-    # skips Set Event Mask (0x0c01) / LE Meta bit and LE Set Event Mask
-    # (0x2001) report bits. Enable them once the controller is up.
+    # Older btmtk kernels skipped HCI setup and reported version zero.
+    # Leave the capability-based event masks on initialized controllers alone.
+    btmgmt --index 0 info 2>/dev/null | grep -q ' version 0 ' || return 0
     hcitool -i hci0 cmd 0x03 0x0001 ff ff ff ff ff 1f 00 20 >/dev/null 2>&1 || true
     hcitool -i hci0 cmd 0x08 0x0001 ff ff 0f 00 00 00 00 00 >/dev/null 2>&1 || true
 }
