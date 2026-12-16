@@ -25,11 +25,10 @@ check 'ALSA capture PCM' test -c /dev/snd/pcmC0D1c
 check 'Audio clock (MT6685)' test -e /sys/bus/platform/devices/mt6685-audclk/driver
 check 'Flash LED' test -d /sys/class/leds/white:flash
 fingerprint_transport() {
-    if [ -r /sys/bus/platform/devices/fingerprint/hwid ]; then
-        grep -qix 0x1e22 /sys/bus/platform/devices/fingerprint/hwid && test -c /dev/teei_fp
-    else
-        test -c /dev/goodix_fp
-    fi
+    fp=/sys/bus/platform/devices/fingerprint
+    grep -qx 1 "$fp/fpid_get" && grep -qix 0x1e22 "$fp/hwid" &&
+        test -c /dev/teei_fp && test -c /dev/isee_tee0 &&
+        systemctl is-active --quiet teed.service
 }
 check 'Fingerprint transport' fingerprint_transport
 check 'SIM tray status' test -r /sys/devices/platform/simtray/status

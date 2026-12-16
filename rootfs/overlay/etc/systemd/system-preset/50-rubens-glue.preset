@@ -5,3 +5,4 @@ disable rubens-vendor-firmware.service
 disable rubens-zram.service
 disable rubens-wifi-auto.*
 disable rubens-bt-auto.service
+disable teed.service

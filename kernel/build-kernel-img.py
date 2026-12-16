@@ -53,6 +53,79 @@ def install(source, dest):
     dest.chmod(0o644)
 
 
+def arm64_cc(work):
+    wrapper = work.parent / "vaapi-cc"
+    if os.environ.get("VAAPI_CC"):
+        return os.environ["VAAPI_CC"]
+    if wrapper.is_file():
+        return shlex.quote(str(wrapper))
+    return "cc" if platform.machine() in ("aarch64", "arm64") else "aarch64-linux-gnu-gcc"
+
+
+def stage_teed(glue, work):
+    source = DISTRO / "src/teed-mt6895"
+    if not (source / "CMakeLists.txt").is_file():
+        raise ValueError("initialize src/teed-mt6895 with git submodule update --init src/teed-mt6895")
+    build = work / "teed-build"
+    prefix = work / "teed-install"
+    run("cmake", "-S", source, "-B", build,
+        "-DCMAKE_SYSTEM_NAME=Linux", "-DCMAKE_SYSTEM_PROCESSOR=aarch64",
+        "-DCMAKE_INSTALL_PREFIX=/mnt/sysmod/glue", "-DCMAKE_INSTALL_BINDIR=libexec",
+        "-DTEED_DATA_DIR=/var/lib/rubens-isee/vendor/thh",
+        "-DTEED_PERSIST_DIR=/var/lib/rubens-isee/persist",
+        env={**os.environ, "CC": arm64_cc(work)})
+    run("cmake", "--build", build, "--parallel")
+    run("cmake", "--install", build, "--prefix", prefix)
+    # Glue provides the Rubens unit. Only install the daemon and its trusted applications.
+    (glue / "libexec").mkdir(exist_ok=True)
+    shutil.copy2(prefix / "libexec/teed", glue / "libexec/teed")
+    shutil.copytree(prefix / "share/thh", glue / "share/thh")
+
+
+def fprint_cross_file(work):
+    if os.environ.get("FPRINT_CROSS_FILE"):
+        return Path(os.environ["FPRINT_CROSS_FILE"]).resolve()
+    sdk = work.parent / "vaapi-sysroot"
+    cross = work / "arm64.ini"
+    cross.write_text(f"""[binaries]
+c = '{work.parent / "vaapi-cc"}'
+cpp = ['clang++', '--target=aarch64-linux-gnu', '--sysroot={sdk}']
+ar = 'aarch64-linux-gnu-ar'
+strip = 'aarch64-linux-gnu-strip'
+pkg-config = 'pkg-config'
+exe_wrapper = ['qemu-aarch64-static', '-L', '{sdk}']
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+sys_root = '{sdk}'
+pkg_config_libdir = ['{sdk}/usr/lib/aarch64-linux-gnu/pkgconfig', '{sdk}/usr/share/pkgconfig']
+""")
+    return cross
+
+
+def stage_libfprint(glue, work):
+    source = DISTRO / "src/libfprint"
+    if not (source / "libfprint/drivers/fpc1022/fpc1022.c").is_file():
+        raise ValueError("initialize the FPC driver with git submodule update --init src/libfprint")
+    build = work / "libfprint-build"
+    cross = []
+    if platform.machine() not in ("aarch64", "arm64"):
+        cross = ["--cross-file", fprint_cross_file(work)]
+    run("meson", "setup", build, source, *cross, "--buildtype=release", "--wrap-mode=nodownload",
+        "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false", "-Dgtk-examples=false",
+        "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
+    run("meson", "compile", "-C", build, "fprint-2:shared_library")
+    lib = "libfprint-2.so.2"
+    install(build / "libfprint" / lib, glue / "libexec/fprint" / lib)
+    install(source / "COPYING", glue / "libexec/fprint/COPYING")
+
+
 def stage_vaapi(stage, work):
     source = DISTRO / "src/vaapi-mtk-vcp"
     build = work / "vaapi"
@@ -61,12 +134,8 @@ def stage_vaapi(stage, work):
     for path in source.glob("va_mtkvcp*"):
         if path.suffix in (".h", ".c"):
             shutil.copyfile(path, build / path.name)
-    cc = "cc" if platform.machine() in ("aarch64", "arm64") else "aarch64-linux-gnu-gcc"
-    local_cc = work.parent / "vaapi-cc"
-    if local_cc.is_file():
-        cc = shlex.quote(str(local_cc))
     driver = "mtk_vcp_drv_video.so"
-    run("make", "-C", build, f"CC={os.environ.get('VAAPI_CC', cc)}", driver)
+    run("make", "-C", build, f"CC={arm64_cc(work)}", driver)
     install(build / driver, stage / "lib/dri" / driver)
     install(source / "LICENSE", stage / "lib/dri/vaapi-mtk-vcp.LICENSE")
 
@@ -160,57 +229,45 @@ def stage_modules(stage, kernel):
                    "CONFIG_MTK_COMBO_USERSPACE_INIT=y"):
         if option not in config:
             raise ValueError(f"stock vendor mount requires {option} in the prepared kernel")
-    if "CONFIG_MICROTRUST_TEE_SUPPORT=m" not in config:
-        raise ValueError("build the prepared Rubens kernel with CONFIG_MICROTRUST_TEE_SUPPORT=m")
+    for option in ("CONFIG_MICROTRUST_TEE_SUPPORT=y", 'CONFIG_MICROTRUST_TEE_VERSION="400"',
+                   "CONFIG_MICROTRUST_TZ_DRIVER=y", "CONFIG_MICROTRUST_VFS_DRIVER=y",
+                   "CONFIG_MICROTRUST_KEYMASTER_DRIVER=y", "CONFIG_MICROTRUST_FP_DRIVER=y",
+                   "CONFIG_FPC1022_TEE=y"):
+        if option not in config:
+            raise ValueError(f"Rubens TEEI 400 requires {option} in the prepared kernel")
+    builtins = (kernel / "modules.builtin").read_text().splitlines()
+    if "kernel/drivers/tee/teei/400/isee.ko" not in builtins:
+        raise ValueError("Microtrust TEEI 400 is missing from modules.builtin")
+    if "kernel/drivers/input/fingerprint/fpc/fpc1022_tee.ko" not in builtins:
+        raise ValueError("FPC1022 TEE is missing from modules.builtin")
+
+    # Kbuild lists objects in link order. Ignore stale .ko files from previous configurations.
+    order = (kernel / "modules.order").read_text().splitlines()
+    modules = [Path(entry).with_suffix(".ko") for entry in order]
     for protocol in ("rfcomm", "bnep"):
-        module = kernel / f"net/bluetooth/{protocol}/{protocol}.ko"
-        if f"CONFIG_BT_{protocol.upper()}=y" not in config and not module.is_file():
+        module = Path(f"net/bluetooth/{protocol}/{protocol}.ko")
+        if f"CONFIG_BT_{protocol.upper()}=y" not in config and module not in modules:
             raise ValueError(f"build Bluetooth {protocol} support before packaging")
-    for module in ("drivers/tee/teei/isee.ko", "drivers/gpu/drm/panthor/panthor.ko", "drivers/input/misc/aw8697.ko",
+    for module in ("drivers/gpu/drm/panthor/panthor.ko", "drivers/input/misc/aw8697.ko",
                    "sound/soc/codecs/tfa98xx/snd-soc-tfa98xx.ko",
                    "sound/soc/mediatek/mt6895/mt6895-mt6368.ko"):
-        if not (kernel / module).is_file():
+        if Path(module) not in modules:
             raise ValueError(f"build the matching Rubens modules before packaging: missing {module}")
     release = (kernel / "include/config/kernel.release").read_text().strip()
     dest = stage / "lib/modules" / release
     dest.mkdir(parents=True)
-    for module in sorted(kernel.rglob("*.ko")):
+    for path in modules:
+        if path.is_absolute() or ".." in path.parts or not (kernel / path).is_file():
+            raise ValueError(f"invalid or missing module in modules.order: {path}")
+        module = kernel / path
         magic = subprocess.check_output(["modinfo", "-F", "vermagic", module], text=True).split()
         if not magic or magic[0] != release:
             raise ValueError(f"{module}: expected vermagic for {release}")
-        install(module, dest / "kernel" / module.relative_to(kernel))
-    scratch = Path(os.environ.get("SCRATCH", DISTRO / "workspace/build")).resolve()
-    external = [(DISTRO / "src/rubens-fpc", "rubens_fpc")]
-    if not any(line in ("CONFIG_INPUT_UINPUT=y", "CONFIG_INPUT_UINPUT=m") for line in config):
-        # Use the matching input core for the HAL's navigation input device.
-        tree = scratch / "rubens-uinput-source"
-        source = tree / "misc"
-        source.mkdir(parents=True, exist_ok=True)
-        ksrc = (kernel / "source").resolve() / "drivers/input"
-        shutil.copyfile(ksrc / "misc/uinput.c", source / "uinput.c")
-        shutil.copyfile(ksrc / "input-compat.h", tree / "input-compat.h")
-        (source / "Kbuild").write_text("obj-m := uinput.o\n")
-        external.append((source, "uinput"))
-    for source, name in external:
-        out = scratch / f"rubens-{name}-module"
-        run("make", "-s", "-C", kernel, "ARCH=arm64", "LLVM=1",
-            f"M={source}", f"MO={out}", "modules")
-        module = out / f"{name}.ko"
-        if subprocess.check_output(["modinfo", "-F", "vermagic", module], text=True).split()[0] != release:
-            raise ValueError(f"{module} does not match the prepared kernel")
-        install(module, dest / "extra" / module.name)
+        install(module, dest / "kernel" / path)
     for name in ("modules.builtin", "modules.builtin.modinfo"):
         if (kernel / name).is_file():
             install(kernel / name, dest / name)
-    # Kbuild uses object paths in modules.order; installed paths include kernel/.
-    order = kernel / "modules.order"
-    paths = []
-    if order.is_file():
-        paths = [Path("kernel") / Path(entry).with_suffix(".ko")
-                 for entry in order.read_text().splitlines()]
-    if any(not (dest / p).is_file() for p in paths):
-        raise ValueError("incomplete modules listed by modules.order")
-    (dest / "modules.order").write_text("".join(str(p) + "\n" for p in paths))
+    (dest / "modules.order").write_text("".join(f"kernel/{path}\n" for path in modules))
     run(os.environ.get("DEPMOD", "depmod"), "-b", stage, release)
 
 
@@ -238,7 +295,8 @@ def main():
         run(sys.executable, DISTRO / "firmware/stage.py", "--stage", stage / "lib/firmware")
         glue = stage / "glue"
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
-        shutil.copytree(DISTRO / "src/rubens-fpc/glue", glue, symlinks=True, dirs_exist_ok=True)
+        stage_teed(glue, work)
+        stage_libfprint(glue, work)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):
             keyfile.chmod(0o600)
         runtime = scratch / "rubens-bionic.tar.xz"

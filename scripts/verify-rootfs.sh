@@ -67,7 +67,7 @@ for flavor in server gnome; do
         dest=$(readlink "$link")
         [[ $dest == /mnt/sysmod/glue/* ]] || continue
         rel=${dest#/mnt/sysmod/glue/}
-        [[ -e "$DISTRO/glue/$rel" || -e "$DISTRO/src/rubens-fpc/glue/$rel" ]]
+        [[ -e "$DISTRO/glue/$rel" ]]
     done < <(find "$R" -type l -print0)
     test "$(stat -c %a "$R/etc/fstab")" = 644
     test "$(stat -c %a "$R/etc/ssh/sshd_config.d/50-rubens.conf")" = 644

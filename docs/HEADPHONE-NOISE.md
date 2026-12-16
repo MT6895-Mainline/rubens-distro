@@ -43,7 +43,7 @@ grep -a "MT6368_AUDDEC_ANA_CON11 =" /sys/class/sound/card0/mtk_codec_attrs/mtk_a
 ## 3. 根治方案
 
 1. **内核驱动修复（[mt6368.c](../kernel/linux/sound/soc/codecs/mt6368.c)）**：
-   - 从 `mt6368_snd_misc_controls[]` 中移除 `PMIC_REG_CLEAR` 控件，并删除无用的 `mt6368_pmic_reg_clear_get()` 与 `mt6368_rcv_dcc_set()`。
+   - 构建 Rubens 内核时排除 `PMIC_REG_CLEAR` 控件及其读写回调，其他机型保留原有控件和注册顺序。
    - 移除后，正常听筒路由仍完全由 DAPM 控件 `RCV Mux`（`mt_rcv_event()`）管理，`alsactl restore` 不会再在开机时绕过 DAPM 打开听筒放大器。
 2. **清理已保存的混音器状态（可选）**：
    - 新内核启动后，`alsactl restore` 会自动忽略 `asound.state` 中已不存在的 `PMIC_REG_CLEAR` 项；也可在真机执行 `sudo alsactl store` 刷新 `/var/lib/alsa/asound.state`。

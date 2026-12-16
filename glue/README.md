@@ -26,8 +26,8 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 - **Audio quirks.** Upstream has an xaga-specific headset microphone switch and UCM profile. The K50 profile uses the actual Rubens mixer names and routing from its snapshot. [MT6895 quirks](https://github.com/MT6895-Mainline/quirks)
 - **VCP and VA-API.** `./build.sh sysmod` builds `src/vaapi-mtk-vcp` and packages the driver alongside the Rubens V4L2 codec modules. The build needs an arm64 Linux C toolchain targeting Debian trixie with glibc, Linux UAPI, libva and libdrm development headers. It uses `cc` on arm64 and `aarch64-linux-gnu-gcc` on other hosts. For a cross SDK, place its compiler wrapper at `$SCRATCH/vaapi-cc` or set `VAAPI_CC` to override the compiler command. At boot, `rubens-vendor-firmware` stages the matching stock VCP firmware and systemd-tmpfiles links the backend into Debian's DRI directory under both `mtk_vcp` and the render node's DRM name, `panthor`. Both rootfs flavors include `vainfo`. Run `vainfo --display drm --device /dev/dri/renderD128` to list the profiles. [Rubens VA-API driver](https://github.com/MT6895-Mainline/vaapi-mtk-vcp/tree/rubens)
 - **Camera.** First identify the Rubens media graph and obtain matching drivers for its sensors. Build the selected libcamera pipeline with Meson/Ninja in the target rootfs and check enumeration with `cam -l`. Upstream targets xaga. [MT6895 libcamera](https://github.com/MT6895-Mainline/libcamera)
-- **Fingerprint.** The tested Rubens uses FPC1542 L11 (HWID 0x1e22). The SPI transport, hardware-backed fingerprint HAL and Gatekeeper enrollment flow are available to GNOME via fprintd. [Rubens FPC integration](https://github.com/rubens-mt6895-mainline/k50-fingerprint)
-- **TEE.** The Rubens kernel builds `drivers/tee/teei/isee.ko` with `CONFIG_MICROTRUST_TEE_SUPPORT=m`. The fingerprint service loads it before starting the stock `teei_daemon`.
+- **Fingerprint.** The built-in FPC1022 TEE driver probes the FPC1542 L11 (HWID `0x1e22`) on SPI3 using the Rubens VFP supply. Debian's fprintd loads the [MT6895 libfprint driver](https://github.com/MT6895-Mainline/libfprint/tree/fpc1022) from `/mnt/sysmod/glue/libexec/fprint`. Its systemd drop-in grants access to `/dev/teei_fp` and `/dev/isee_tee0`. The new driver uses `/var/lib/fprint/fpc1022.db`. Templates from the earlier Android HAL are not migrated.
+- **TEE.** The kernel includes Microtrust TEEI 400. At boot, `teed.service` runs [teed-mt6895](https://github.com/MT6895-Mainline/teed-mt6895) from `/mnt/sysmod/glue/libexec/teed`. The four trusted applications ship under `/mnt/sysmod/glue/share/thh/ta`. The kernel reads the sensor ID before teed loads the secure SPI driver.
 - **Early boot.** Upstream initramfs provided the nvdata filenames, partition defaults and timing of firmware requests. The Rubens kernel's own provisioning helper documents its BT byte order. [MT6895 initramfs](https://github.com/MT6895-Mainline/initramfs)
 
 ## FFmpeg hardware decode
@@ -52,6 +52,15 @@ cat /sys/bus/platform/devices/1f800000.mml/mm21_frames
 
 The counter increments once per frame after all selected pipes finish. By default MML requests immediate completion. Set `MTK_VCP_VA_OP_RATE` to an explicit target in frames per second to give the MML driver a frame deadline through the V4L2 decode operation rate control. Unavailable hardware, unsuitable buffer layouts and conversion failures fall back to software. Set `mtk_vcp_vdec.mml_detile=0` to disable the hardware conversion for comparisons.
 
+## TEE storage and diagnostics
+
+The service uses `/var/lib/rubens-isee/vendor/thh` for Linux state and maps persist requests to `/var/lib/rubens-isee/persist`. Its private device namespace exposes only the TEE configuration and VFS devices in addition to systemd's standard pseudo-devices. Raw storage and UFS RPMB are unavailable. Operations requiring hardware RPMB remain unverified.
+
+```sh
+systemctl status teed.service
+journalctl -b -u teed.service
+```
+
 ## Rubens Bionic runtime
 
 The sysmod builder includes the 32-bit and 64-bit Android 14 Bionic runtime and VNDK 31 support libraries from `bionic/rubens-android14.tar.xz`. This 3.8 MiB archive was prepared from Rubens OS2.0.10.0.ULNCNXM. It includes the platform notices and both APEX notices under `system/etc`. Device executables, trusted applications and vendor libraries are loaded from the handset's active slot.
@@ -68,5 +77,3 @@ On the handset, inspect dependencies of a vendor executable or run its help path
 sudo /mnt/sysmod/glue/scripts/rubens-bionic list ccci_fsd
 sudo /mnt/sysmod/glue/scripts/rubens-bionic run teei_daemon -h
 ```
-
-The stock daemon prints usage and exits with status 1. Both commands run as UID 65534 in private mount and PID namespaces with three basic character devices. The ISEE transport and its current hardware-test status are described in the [Rubens ISEE notes](https://github.com/57UU/linux-rubens/blob/port/rubens-clean/drivers/tee/teei/README.md).

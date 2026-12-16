@@ -1,0 +1,29 @@
+[Unit]
+Description=MT6895 Microtrust TEE daemon
+RequiresMountsFor=/mnt/sysmod
+ConditionPathExists=/dev/teei_config
+ConditionPathExists=/dev/tz_vfs
+After=systemd-udev-trigger.service
+
+[Service]
+Type=exec
+StateDirectory=rubens-isee
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/bin/mkdir -p /var/lib/rubens-isee/vendor/thh/tee/tas /var/lib/rubens-isee/vendor/thh/ta /var/lib/rubens-isee/vendor/thh/system /var/lib/rubens-isee/persist
+# Secure SPI driver, FPC, Keymaster and Gatekeeper, in upstream load order.
+ExecStart=/mnt/sysmod/glue/libexec/teed \
+    -r 93feffccd8ca11e796c7c7a21acb4932 \
+    -t 7778c03fc30c4dd0a319ea29643d4d4b \
+    -t c09c9c5daa504b78b0e46eda61556c3a \
+    -t c1882f2d885e4e13a8c8e2622461b2fa
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+BindPaths=/dev/teei_config /dev/tz_vfs
+DeviceAllow=/dev/teei_config rw
+DeviceAllow=/dev/tz_vfs rw

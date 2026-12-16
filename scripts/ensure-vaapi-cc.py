@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ensure an AArch64 user-space C compiler wrapper exists for VA-API builds."""
+"""Prepare the Debian arm64 SDK shared by VA-API, teed and libfprint."""
 import lzma
 import os
 import platform
@@ -17,6 +17,15 @@ PACKAGES = {
     "libva-drm2",
     "libdrm-dev",
     "libdrm-common",
+    # libfprint's platform driver needs GIO and GUsb, including the private
+    # pkg-config requirements used when generating GLib headers.
+    "libglib2.0-dev", "libgio-2.0-dev", "libglib2.0-0t64",
+    "libgusb-dev", "libgusb2", "libusb-1.0-0-dev", "libusb-1.0-0",
+    "libjson-glib-dev", "libjson-glib-1.0-0", "libsysprof-capture-4-dev",
+    "libffi-dev", "libffi8", "libpcre2-dev", "libpcre2-8-0",
+    "libmount-dev", "libmount1", "libblkid-dev", "libblkid1",
+    "libselinux1-dev", "libselinux1", "libsepol-dev", "libudev1",
+    "zlib1g-dev", "zlib1g", "libatomic1", "libgcc-s1", "libstdc++6",
 }
 
 
@@ -35,24 +44,21 @@ def host_cc_ready() -> bool:
 def main() -> None:
     if platform.machine() in ("aarch64", "arm64"):
         return
-    if os.environ.get("VAAPI_CC"):
-        return
-
     distro = Path(__file__).resolve().parents[1]
     scratch = Path(os.environ.get("SCRATCH", distro / "workspace/build")).resolve()
     vaapi_cc = scratch / "vaapi-cc"
-    if vaapi_cc.is_file():
+    if os.environ.get("FPRINT_CROSS_FILE") and (os.environ.get("VAAPI_CC") or vaapi_cc.is_file() or host_cc_ready()):
         return
-    if host_cc_ready():
+    sysroot = scratch / "vaapi-sysroot"
+    manifest = sysroot / ".packages"
+    if vaapi_cc.is_file() and manifest.is_file() and PACKAGES <= set(manifest.read_text().splitlines()):
         return
 
     mirror = os.environ.get("RUBENS_MIRROR", "https://mirrors.tuna.tsinghua.edu.cn").rstrip("/")
     if not mirror.endswith("/debian"):
         mirror = f"{mirror}/debian"
-    sysroot = scratch / "vaapi-sysroot"
     sysroot.mkdir(parents=True, exist_ok=True)
-
-    print(f"Preparing AArch64 VA-API sysroot in {sysroot} ...", flush=True)
+    print(f"Preparing Debian arm64 sysroot in {sysroot} ...", flush=True)
     with urllib.request.urlopen(f"{mirror}/dists/trixie/main/binary-arm64/Packages.xz") as r:
         data = lzma.decompress(r.read()).decode("utf-8", errors="replace")
 
@@ -87,6 +93,12 @@ def main() -> None:
     if not lib_link.exists() and not lib_link.is_symlink():
         lib_link.symlink_to("usr/lib")
 
+    # Meson also links a C++ compiler probe for libfprint.
+    libdir = sysroot / "usr/lib/aarch64-linux-gnu"
+    for link, target in (("libgcc_s.so", "libgcc_s.so.1"), ("libstdc++.so", "libstdc++.so.6")):
+        if not (libdir / link).exists():
+            (libdir / link).symlink_to(target)
+
     atomic_stub = sysroot / "usr/lib/aarch64-linux-gnu/libatomic_asneeded.a"
     if not atomic_stub.exists():
         subprocess.run(["aarch64-linux-gnu-ar", "rcs", str(atomic_stub)], check=True)
@@ -107,6 +119,7 @@ exec aarch64-linux-gnu-gcc \\
 """
     )
     vaapi_cc.chmod(0o755)
+    manifest.write_text("".join(f"{pkg}\n" for pkg in sorted(PACKAGES)))
     print(f"Created {vaapi_cc}", flush=True)
 
 

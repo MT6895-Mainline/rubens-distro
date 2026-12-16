@@ -115,6 +115,15 @@ grep -qx 'CONFIG_DRM_PANEL_L11A_38_0A_0A_DSC_CMD=y' "$out/.config"
 # Exercise the generator and its /run links with the actual packaged manifest.
 debugfs -R "rdump /glue $work" "$image" > /dev/null 2>"$work/debugfs.log"
 RUBENS_GLUE_ROOT="$work/glue" "$work/glue/scripts/rubens-kernel-glue" "$work/generator"
+test "$work/generator/multi-user.target.wants/teed.service" -ef "$work/glue/units/teed.service"
+test "$work/generator/fprintd.service.d/60-rubens-fpc.conf" -ef "$work/glue/units/fprintd.service.d/60-rubens-fpc.conf"
+test -s "$work/glue/libexec/fprint/libfprint-2.so.2"
+grep -qx 'CONFIG_FPC1022_TEE=y' "$out/.config"
+grep -Fxq 'kernel/drivers/input/fingerprint/fpc/fpc1022_tee.ko' "$out/modules.builtin"
+test -x "$work/glue/libexec/teed"
+for ta in src/teed-mt6895/ta/*.ta; do
+    test -s "$work/glue/share/thh/ta/${ta##*/}"
+done
 RUBENS_GLUE_ROOT="$work/glue" RUBENS_GLUE_RUN_ROOT="$work/run" "$work/glue/scripts/rubens-glue-setup"
 test "$work/run/systemd/$usb_network" -ef "$work/glue/$usb_network"
 test ! -e "$work/glue/run/NetworkManager/system-connections/rubens-usb.nmconnection"
@@ -136,6 +145,7 @@ done < <(find "$work/rootfs" -type l -print0)
 # Execute the shipped arm64 programs; kernel/device behavior needs hardware.
 runner=()
 if [[ $(uname -m) != aarch64 ]]; then runner=(qemu-aarch64-static -L "$work/initrd"); fi
+"${runner[@]}" "$work/glue/libexec/teed" --help 2>&1 | grep -F '/mnt/sysmod/glue/share/thh/ta'
 mkdir -p "$work/stub" "$work/rootfs/etc/systemd/system"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' > "$work/stub/switch_root"
 chmod 755 "$work/stub/switch_root"

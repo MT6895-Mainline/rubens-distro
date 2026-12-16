@@ -5,13 +5,17 @@
 
 [submodule "linux"]
 	path = kernel/linux
-	url = https://github.com/57UU/linux-rubens.git
-	branch = port/rubens-clean
-[submodule "k50-fingerprint"]
-	path = src/rubens-fpc
-	url = https://github.com/rubens-mt6895-mainline/k50-fingerprint.git
-	branch = main
+	url = https://github.com/MT6895-Mainline/linux.git
+	branch = mt6895-xiaomi-rubens-rolling
 [submodule "vaapi-mtk-vcp"]
 	path = src/vaapi-mtk-vcp
 	url = https://github.com/MT6895-Mainline/vaapi-mtk-vcp.git
 	branch = rubens
+[submodule "teed-mt6895"]
+	path = src/teed-mt6895
+	url = https://github.com/MT6895-Mainline/teed-mt6895.git
+	branch = master
+[submodule "libfprint"]
+	path = src/libfprint
+	url = https://github.com/MT6895-Mainline/libfprint.git
+	branch = fpc1022

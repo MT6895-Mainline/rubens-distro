@@ -2,7 +2,6 @@
 # Probe a stock vendor executable with the sysmod Bionic runtime.
 set -eu
 usage() {
-    echo 'Hardware test: sudo rubens-bionic tee teei_daemon [args...]' >&2
     echo 'Usage: sudo rubens-bionic {list|run} {teei_daemon|ccci_mdinit|ccci_fsd|ccci_rpcd} [args...]' >&2
     exit 2
 }
@@ -10,7 +9,7 @@ usage() {
 mode=$1
 program=$2
 shift 2
-case "$mode" in list) [ "$#" -eq 0 ] || usage ;; run) ;; tee|tee-service) [ "$program" = teei_daemon ] || usage ;; *) usage ;; esac
+case "$mode" in list) [ "$#" -eq 0 ] || usage ;; run) ;; *) usage ;; esac
 case "$program" in
     ccci_fsd) linker=linker ;;
     teei_daemon|ccci_mdinit|ccci_rpcd) linker=linker64 ;;
@@ -32,29 +31,6 @@ exec unshare --mount --propagation private --pid --fork --kill-child -- sh -eu -
         touch "$root/dev/$dev"
         mount --bind "/dev/$dev" "$root/dev/$dev"
     done
-    if [ "$mode" = tee ] || [ "$mode" = tee-service ]; then
-        for dev in tz_vfs teei_config teei_client isee_tee0; do
-            test -c "/dev/$dev" || { echo "Missing ISEE device /dev/$dev" >&2; exit 1; }
-            major=$(stat -c %t "/dev/$dev")
-            minor=$(stat -c %T "/dev/$dev")
-            mknod -m 600 "$root/dev/$dev" c "$((0x$major))" "$((0x$minor))"
-            chown 65534:65534 "$root/dev/$dev"
-        done
-        if [ "$mode" = tee-service ]; then
-            mount --bind /var/lib/rubens-isee "$root/data"
-            mount -o remount,bind,nodev,nosuid,noexec "$root/data"
-            chmod 0711 "$root/data"
-        else
-            mount -t tmpfs -o mode=755,nodev,nosuid,noexec,size=32m tmpfs "$root/data"
-        fi
-        install -d -m 0711 "$root/data/vendor"
-        install -d -m 0700 -o 65534 -g 65534 "$root/data/vendor/thh"
-        setpriv --reuid=65534 --regid=65534 --clear-groups \
-            mkdir -p "$root/data/vendor/thh/tee/tas" "$root/data/vendor/thh/ta" "$root/data/vendor/thh/system"
-        for suffix in 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F log; do
-            setpriv --reuid=65534 --regid=65534 --clear-groups mkdir -p "$root/data/vendor/thh/tee_$suffix"
-        done
-    fi
     if [ "$mode" = list ]; then
         set -- "/system/bin/$linker" --list "/vendor/bin/$program"
     else
@@ -62,14 +38,5 @@ exec unshare --mount --propagation private --pid --fork --kill-child -- sh -eu -
     fi
     set -- env -i ANDROID_ROOT=/system ANDROID_DATA=/data \
         /usr/sbin/chroot --userspec=65534:65534 --groups=65534 "$root" "$@"
-    if [ "$mode" = tee-service ]; then
-        # PID 1 ignores an unhandled SIGTERM. Keep the shell as namespace
-        # init so systemd can terminate the daemon in its service cgroup.
-        "$@" &
-        rc=0
-        wait "$!" || rc=$?
-        [ "$rc" -ne 143 ] || exit 0
-        exit "$rc"
-    fi
     exec "$@"
 ' rubens-bionic "$root" "$vendor" "$linker" "$mode" "$program" "$@"

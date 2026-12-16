@@ -11,12 +11,6 @@ link() {
 }
 store=/mnt/sysmod/glue
 link "$store/scripts/rubens-kernel-glue" usr/lib/systemd/system-generators/rubens-kernel-glue
-link "$store/scripts/rubens-fpc-authorize" usr/local/sbin/rubens-fpc-authorize
-for unit in rubens-fpc-prompt.path rubens-fpc-prompt.service; do
-    link "$store/fingerprint/$unit" "usr/lib/systemd/user/$unit"
-done
-link "$store/fingerprint/rubens-fpc-prompt.path" usr/lib/systemd/user/graphical-session.target.wants/rubens-fpc-prompt.path
-link "$store/fingerprint/org.rubens.fingerprint.policy" usr/share/polkit-1/actions/org.rubens.fingerprint.policy
 for path in MediaTek/mt6895_mt6368 conf.d/mt6895-mt6368; do
     link "$store/alsa/ucm2/$path" "usr/share/alsa/ucm2/$path"
 done
