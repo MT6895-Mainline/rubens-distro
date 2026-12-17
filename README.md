@@ -118,7 +118,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Camera | Partial | `cam_cap` registers `/dev/video0..3` (IMX582/IMX596/S5K4H7/GC02M1); sensor power/MCLK/init pending |
 | TEE  | Working | Microtrust ISEE |
 | KVM  | Working | refer to [ENABLE_KVM.md](docs/ENABLE_KVM.md) |
-| Fingerprint | Partial | Enrollment works on the FPC1542 L11 with Debian fprintd and [MT6895 libfprint](https://github.com/MT6895-Mainline/libfprint/tree/fpc1022). GNOME lock-screen authentication has encountered a busy reader after enrollment. |
+| Fingerprint | Working | |
 | SIM tray | Working | |
 | Video codec | Working |  V4L2 and VCP |
 | Sleep | Broken | |
