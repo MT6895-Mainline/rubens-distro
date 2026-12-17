@@ -79,5 +79,25 @@ step_counter() {
 }
 check 'Battery charge control' charge_thresholds
 check 'Step counter IIO' step_counter
-check 'Camera V4L2 nodes' test -c /dev/video0 -a -c /dev/video1 -a -c /dev/video2 -a -c /dev/video3
+camera_nodes() {
+    # Codec and ISP nodes share video numbers. Count distinct sensor subdevices.
+    sensors=
+    camsv=
+    for node in /sys/class/video4linux/v4l-subdev* /sys/class/video4linux/video[0-9]*; do
+        [ -c "/dev/${node##*/}" ] && [ -r "$node/name" ] || continue
+        IFS= read -r name < "$node/name" || continue
+        case "${node##*/}/$name" in
+            v4l-subdev*/sensor[0-3]) sensors="$sensors $name" ;;
+            video*/mtk-cam\ camsv-?*\ main-stream) camsv=$name ;;
+        esac
+    done
+    for sensor in sensor0 sensor1 sensor2 sensor3; do
+        case " $sensors " in
+            *" $sensor "*) ;;
+            *) return 1 ;;
+        esac
+    done
+    [ -n "$camsv" ]
+}
+check 'Camera sensor and CAMSV nodes' camera_nodes
 exit "$failed"
