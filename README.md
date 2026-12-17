@@ -103,7 +103,7 @@ sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Thermal | Working | |
 | Touchscreen | Working | |
 | Buttons | Working | |
-| Battery | Working | |
+| Battery | Working | with threshold control |
 | Flash LED | Working | |
 | Speaker | Working | |
 | Earpiece | Working | |
