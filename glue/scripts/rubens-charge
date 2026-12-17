@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo 'Usage: rubens-charge enable|disable|status'
+}
+
+[ "$#" -le 1 ] || { usage >&2; exit 2; }
+case ${1-status} in
+    enable)  target=enabled;  enable=true ;;
+    disable) target=disabled; enable=false ;;
+    status)  target= ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+battery=/sys/class/power_supply/bq28z610-0
+start=$battery/charge_control_start_threshold
+end=$battery/charge_control_end_threshold
+if [ ! -r "$start" ] || [ ! -r "$end" ]; then
+    echo 'rubens-charge: battery charge thresholds unavailable' >&2
+    exit 1
+fi
+
+upower_device() {
+    verb=$1
+    shift
+    busctl --system "$verb" org.freedesktop.UPower \
+        /org/freedesktop/UPower/devices/battery_bq28z610_0 \
+        org.freedesktop.UPower.Device "$@"
+}
+
+if [ -n "$target" ]; then
+    # Keep GNOME in sync. Server images can lack UPower.
+    if [ "$(upower_device get-property ChargeThresholdSupported 2>/dev/null)" = 'b true' ]; then
+        upower_device call EnableChargeThreshold b "$enable"
+    elif [ "$enable" = true ]; then
+        echo 80 > "$end"
+        echo 75 > "$start"
+    else
+        echo 100 > "$end"
+        echo 0 > "$start"
+    fi
+fi
+
+IFS= read -r low < "$start"
+IFS= read -r high < "$end"
+state=disabled
+if [ "$high" -lt 100 ]; then state=enabled; fi
+printf 'Charge limit %s (start %s%%, end %s%%)\n' "$state" "$low" "$high"
+if [ -n "$target" ] && [ "$state" != "$target" ]; then
+    echo 'rubens-charge: requested state did not take effect' >&2
+    exit 1
+fi
