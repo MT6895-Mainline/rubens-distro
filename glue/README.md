@@ -4,6 +4,8 @@ The initrd mounts cust read-only at `/mnt/sysmod` and binds its firmware and mat
 
 Both Debian 13 builders install the common device packages and run `rootfs/install-glue.sh` after APT finishes. systemd-networkd matches the CDC NCM interface by `Type=gadget`, takes over the initrd USB address 172.16.42.1/16 and serves 172.16.42.2 to the attached host. Desktop audio uses alsa-ucm-conf, alsa-utils, PipeWire and WirePlumber. [Rootfs configuration](../docs/ROOTFS.md)
 
+To expose a command on the default user PATH, add its executable to `scripts/` and an `L` entry to [rubens-commands.conf](tmpfiles.d/rubens-commands.conf). At boot, systemd-tmpfiles creates the link under `/usr/local/bin` and preserves existing local overrides. Early boot services use absolute paths so they can run before these links exist.
+
 ## Reference Debian image
 
 The audit covered the complete `/etc`, `/usr/local`, `/root`, firmware and UCM2 trees, the vendor systemd system units, udev rules, modprobe and modules-load directories. Package file lists, conffile records and MD5 manifests were used to identify local additions and modified packaged files in the extracted directories. The local audit index is `workspace/build/reference/inventory.txt`.
@@ -38,7 +40,7 @@ Both rootfs flavors install FFmpeg. Use `-hwaccel vaapi` to enable hardware deco
 ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -f null -
 ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -vf 'hwmap=mode=read+direct,format=drm_prime' -f null -
 ffmpeg -hwaccel vaapi -hwaccel_output_format vaapi -i video.mp4 -an -vf 'hwdownload,format=nv12' -f rawvideo frames.nv12
-/mnt/sysmod/glue/scripts/rubens-vcodec-test
+rubens-vcodec-test
 ```
 
 The first two examples keep 8-bit H.264, HEVC and MPEG-2 in MM21 on Rubens. The second exports DMA-BUFs with the MediaTek tiling modifier. The third downloads linear pixels for CPU filters. VP9 uses NV12. HEVC Main10 uses P010 and requires `format=p010le` for downloads. Set `MTK_VCP_VA_CAPTURE=nv12` for clients that require linear capture.
@@ -74,6 +76,6 @@ To regenerate the runtime from the factory image, set `RUBENS_STOCK_SUPER` to it
 On the handset, inspect dependencies of a vendor executable or run its help path with a private vendor mount.
 
 ```sh
-sudo /mnt/sysmod/glue/scripts/rubens-bionic list ccci_fsd
-sudo /mnt/sysmod/glue/scripts/rubens-bionic run teei_daemon -h
+sudo rubens-bionic list ccci_fsd
+sudo rubens-bionic run teei_daemon -h
 ```

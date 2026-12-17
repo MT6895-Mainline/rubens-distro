@@ -66,7 +66,7 @@ fastboot reboot
 
 ### Extra Content
 
-- 运行 `sudo /mnt/sysmod/glue/scripts/rubens-uboot-fastboot`，重启后进入 U-Boot fastboot
+- 运行 `sudo rubens-uboot-fastboot`，重启后进入 U-Boot fastboot
 - `sudo reboot bootloader` 则进入原厂 fastboot。
 - USB 以太网使用 CDC NCM，手机端 `172.16.42.1`，主机端 `172.16.42.2`。
 - 默认用户名 `rubens`，密码 `1234`。
@@ -78,11 +78,11 @@ fastboot reboot
 
 ```sh
 # 在线检查并下载最新 GitHub Release（加 -p 通过 https://gh-proxy.com/ 代理下载）
-sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py
-# sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py -p
+sudo rubens-kernel-update.py
+# sudo rubens-kernel-update.py -p
 
 # 使用本地镜像或归档离线升级（支持 .img 与 .tar.xz）
-sudo /mnt/sysmod/glue/scripts/rubens-kernel-update.py -f kernel-<version>.tar.xz
+sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 ```
 
 更新器会校验并暂存镜像，在系统关机时完成写入。
@@ -146,15 +146,19 @@ sudo systemctl set-default graphical.target       # Restore booting into the GNO
 
 ## In-House Services and Tools
 
-Device scripts are mounted with `sysmod` at `/mnt/sysmod/glue/scripts/`; systemd services and timers are assembled automatically by `rubens-glue-setup.service` during early boot:
+At boot, systemd-tmpfiles links the [device commands](glue/tmpfiles.d/rubens-commands.conf) from `/mnt/sysmod/glue/scripts/` into `/usr/local/bin`. Updating `cust` is enough to add new commands.
 
-```sh
-sudo /mnt/sysmod/glue/scripts/rubens-test                  # Read-only hardware and service self-test (cust, firmware, backlight, ALSA, etc.)
-sudo /mnt/sysmod/glue/scripts/rubens-wifi-auto on|off|status # Wi-Fi reconnect watchdog (timer checks every 5 minutes, on by default)
-sudo /mnt/sysmod/glue/scripts/rubens-wifi-add SSID [PASSWORD] # Connect headlessly and save the Wi-Fi configuration
-sudo /mnt/sysmod/glue/scripts/rubens-zram start|stop|status   # zram swap (lz4, 50% of RAM, enabled at boot by default)
-sudo /mnt/sysmod/glue/scripts/rubens-screen on|off|toggle|status # Control the L11A panel backlight (/sys/class/backlight/l11a)
-sudo /mnt/sysmod/glue/scripts/safe-reboot                  # Safe reboot through systemd after sync (makes sure a staged kernel update is applied)
+Choose one of the alternatives separated by `|`.
+
+```text
+sudo rubens-test                         # Read-only hardware and service self-test
+rubens-charge status                     # Show the current charge thresholds
+sudo rubens-charge enable|disable        # Toggle the charge limit (default stop 80%, resume 75%)
+sudo rubens-wifi-auto on|off|status      # Wi-Fi reconnect watchdog (every 5 minutes)
+sudo rubens-wifi-add SSID [PASSWORD]     # Connect and save the Wi-Fi configuration
+sudo rubens-zram start|stop|status       # Control zram swap for the current boot
+sudo rubens-screen on|off|toggle|status  # Control the L11A backlight
+sudo safe-reboot                         # Sync and reboot through systemd to apply any staged update
 ```
 
 ## Building
