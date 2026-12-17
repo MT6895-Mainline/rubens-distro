@@ -115,7 +115,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Modem | Untested | No `/dev/wwan*` or `/dev/ccci*` |
 | GPS/GNSS | Untested | `conninfra` `GPS=[0]`, no `/dev/gnss*` |
 | IR TX | Working | |
-| Camera | Partial | `cam_cap` registers `/dev/video0..3` (IMX582/IMX596/S5K4H7/GC02M1); sensor power/MCLK/init pending |
+| Camera | Partial | All four sensors load automatically. Tested packed RAW10 capture at about 30 fps through ISP7.1 CAMSV. [Modes and test commands](glue/README.md#camera-capture) |
 | TEE  | Working | Microtrust ISEE |
 | KVM  | Working | refer to [ENABLE_KVM.md](docs/ENABLE_KVM.md) |
 | Fingerprint | Working | |

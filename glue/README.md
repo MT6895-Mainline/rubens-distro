@@ -27,10 +27,30 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 
 - **Audio quirks.** Upstream has an xaga-specific headset microphone switch and UCM profile. The K50 profile uses the actual Rubens mixer names and routing from its snapshot. [MT6895 quirks](https://github.com/MT6895-Mainline/quirks)
 - **VCP and VA-API.** `./build.sh sysmod` builds `src/vaapi-mtk-vcp` and packages the driver alongside the Rubens V4L2 codec modules. The build needs an arm64 Linux C toolchain targeting Debian trixie with glibc, Linux UAPI, libva and libdrm development headers. It uses `cc` on arm64 and `aarch64-linux-gnu-gcc` on other hosts. For a cross SDK, place its compiler wrapper at `$SCRATCH/vaapi-cc` or set `VAAPI_CC` to override the compiler command. At boot, `rubens-vendor-firmware` stages the matching stock VCP firmware and systemd-tmpfiles links the backend into Debian's DRI directory under both `mtk_vcp` and the render node's DRM name, `panthor`. Both rootfs flavors include `vainfo`. Run `vainfo --display drm --device /dev/dri/renderD128` to list the profiles. [Rubens VA-API driver](https://github.com/MT6895-Mainline/vaapi-mtk-vcp/tree/rubens)
-- **Camera.** First identify the Rubens media graph and obtain matching drivers for its sensors. Build the selected libcamera pipeline with Meson/Ninja in the target rootfs and check enumeration with `cam -l`. Upstream targets xaga. [MT6895 libcamera](https://github.com/MT6895-Mainline/libcamera)
+- **Camera.** The Rubens kernel exposes all four sensors through the ISP7.1 CAMSV media graph. See [Camera capture](#camera-capture) for the tested RAW10 modes.
 - **Fingerprint.** The built-in FPC1022 TEE driver probes the FPC1542 L11 (HWID `0x1e22`) on SPI3 using the Rubens VFP supply. Debian's fprintd loads the [MT6895 libfprint driver](https://github.com/MT6895-Mainline/libfprint/tree/fpc1022) from `/mnt/sysmod/glue/libexec/fprint`. Its systemd drop-in grants access to `/dev/teei_fp` and `/dev/isee_tee0`. The new driver uses `/var/lib/fprint/fpc1022.db`. Templates from the earlier Android HAL are not migrated.
 - **TEE.** The kernel includes Microtrust TEEI 400. At boot, `teed.service` runs [teed-mt6895](https://github.com/MT6895-Mainline/teed-mt6895) from `/mnt/sysmod/glue/libexec/teed`. The four trusted applications ship under `/mnt/sysmod/glue/share/thh/ta`. The kernel reads the sensor ID before teed loads the secure SPI driver.
 - **Early boot.** Upstream initramfs provided the nvdata filenames, partition defaults and timing of firmware requests. The Rubens kernel's own provisioning helper documents its BT byte order. [MT6895 initramfs](https://github.com/MT6895-Mainline/initramfs)
+
+## Camera capture
+
+The camera modules load from sysmod at boot. `sudo rubens-test` checks for four sensor subdevices and a CAMSV capture node. The test leaves the cameras off.
+
+For a capture test, use `cam` from Debian’s `libcamera-tools`. Run `cam -l` to find the camera number for each sensor. The order can change at boot. This example selects the main camera by its sensor name and streams 32 frames without saving images.
+
+```sh
+camera=$(cam -l | sed -n "s/^\([0-9][0-9]*\): 'sensor0'.*/\1/p")
+cam -c "$camera" -s role=raw,width=4000,height=3000,pixelformat=SBGGR10_CSI2P --strict-formats --capture=32
+```
+
+| Sensor | Camera | Resolution | libcamera format | Bytes per line |
+| --- | --- | --- | --- | --- |
+| sensor0 | IMX582 main | 4000 × 3000 | SBGGR10_CSI2P | 5008 |
+| sensor1 | IMX596 front | 2592 × 1952 | SRGGB10_CSI2P | 3248 |
+| sensor2 | GC02M1 macro | 1600 × 1200 | SRGGB10_CSI2P | 2000 |
+| sensor3 | S5K4H7 ultrawide | 3264 × 2448 | SGRBG10_CSI2P | 4080 |
+
+These modes deliver packed Bayer data with a 16-byte aligned stride. Color processing, automatic exposure and autofocus still need validation.
 
 ## FFmpeg hardware decode
 
