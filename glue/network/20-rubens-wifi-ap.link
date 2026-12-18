@@ -1,0 +1,6 @@
+[Match]
+OriginalName=ap0
+
+[Link]
+# Sort after wlan0/wlan1 in NetworkManager's name-ordered device list.
+Name=wsoftap0
