@@ -2,7 +2,7 @@
 
 ## 1. 现象与根因
 
-在 Debian 13（GNOME Shell / Mutter 48.7，Mesa `26.1.6-1~bpo13+1`，Linux 7.3.6，Mali-G610 MC6）上，通知面板展开耗时约 2.46 秒，其中两次 `2262 × 1743` 纹理上传合计约 2.25 秒（详见 [gnome-panel-latency.md](../build/gnome-panel-latency.md)）。
+在 Debian 13（GNOME Shell / Mutter 48.7，Mesa `26.1.6-1~bpo13+1`，Linux 7.3.6，Mali-G610 MC6）上，通知面板展开耗时约 2.46 秒，其中两次 `2262 × 1743` 纹理上传合计约 2.25 秒。后续的 [Mesa 真机对照测试](MESA.md)复现了上传延迟，也确认了 Snapshot 快门横纹与 DMA-BUF 导出失败有关。
 
 根因在于以下两个条件叠加：
 

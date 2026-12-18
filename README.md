@@ -89,8 +89,6 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 
 ## Status
 
-> [!WARNING]
-> Migration to mainline kernel is in progress. Table below may not work as expected.
 
 | Components | Status | Note |
 | --- | --- | --- |
