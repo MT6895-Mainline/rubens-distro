@@ -1,103 +1,70 @@
-#!/bin/sh
-# Read-only checks; optional hardware can be inspected ahead of Phase 2.
-set -u
-failed=0
-check() {
-    label=$1
-    shift
-    if "$@"; then echo "OK    $label"; else echo "FAIL  $label"; failed=1; fi
-}
-check 'cust mounted' mountpoint -q /mnt/sysmod
-check 'stock vendor mounted' mountpoint -q /run/rubens-vendor
-check 'vendor GPU firmware' test -s /lib/firmware/arm/mali/arch10.8/mali_csffw.bin
-check 'firmware mounted' mountpoint -q /lib/firmware
-check 'touch firmware' test -s /lib/firmware/st_fts_L11a.ftb
-wifi_calibration() {
-    test -s /lib/firmware/mediatek/mt6895/WIFI ||
-        test -s /lib/firmware/updates/mediatek/mt6895/WIFI
-}
-check 'Wi-Fi calibration' wifi_calibration
-check 'factory BT address' test -s /lib/firmware/mediatek/mt6895/BT_Addr
-check 'kernel glue' systemctl is-active --quiet rubens-glue-setup.service
-check 'L11A panel backlight' test -r /sys/class/backlight/l11a/brightness
-check 'ALSA card' test -r /proc/asound/card0/id
-check 'ALSA capture PCM' test -c /dev/snd/pcmC0D1c
-check 'Audio clock (MT6685)' test -e /sys/bus/platform/devices/mt6685-audclk/driver
-check 'Flash LED' test -d /sys/class/leds/white:flash
-fingerprint_transport() {
-    fp=/sys/bus/platform/devices/fingerprint
-    grep -qx 1 "$fp/fpid_get" && grep -qix 0x1e22 "$fp/hwid" &&
-        test -c /dev/teei_fp && test -c /dev/isee_tee0 &&
-        systemctl is-active --quiet teed.service
-}
-check 'Fingerprint transport' fingerprint_transport
-check 'SIM tray status' test -r /sys/devices/platform/simtray/status
-check 'Haptics input' grep -qx awinic_haptic /sys/class/input/input*/name
-check 'SoC thermal zones' test -r /sys/class/thermal/thermal_zone1/temp
-check 'IR TX lirc' test -c /dev/lirc0 -a -d /sys/class/rc/rc0
-check 'VCP remoteproc' test -r /sys/class/remoteproc/remoteproc0/state
-# Camera drivers and probe order can change the V4L2 device numbers.
-decoder=
-encoder=
-for video in /sys/class/video4linux/video[0-9]*; do
-    [ -r "$video/name" ] || continue
-    IFS= read -r name < "$video/name" || continue
-    case "$name" in
-        mtk-vcp-dec) decoder=/dev/${video##*/} ;;
-        mtk-vcodec-enc) encoder=/dev/${video##*/} ;;
-    esac
-done
-check "Video codec nodes (DEC=${decoder:-missing} ENC=${encoder:-missing})" \
-    test -c "$decoder" -a -c "$encoder"
-threshold_writable() {
-    # Root can pass test -w even for a read-only sysfs attribute.
-    [ -w "$1" ] || return 1
-    mode=$(stat -Lc %a "$1") || return 1
-    [ "$((0$mode & 0222))" -ne 0 ]
-}
-charge_thresholds() {
-    battery=/sys/class/power_supply/bq28z610-0
-    threshold_writable "$battery/charge_control_start_threshold" &&
-        threshold_writable "$battery/charge_control_end_threshold" &&
-        IFS= read -r start < "$battery/charge_control_start_threshold" &&
-        IFS= read -r end < "$battery/charge_control_end_threshold" &&
-        [ "$start" -ge 0 ] && [ "$start" -lt "$end" ] && [ "$end" -le 100 ]
-}
-step_counter() {
-    # The PMIC ADCs and the sensor hub can probe in either order.
-    for dev in /sys/bus/iio/devices/iio:device*; do
-        [ -r "$dev/in_count_raw" ] || continue
-        IFS= read -r name < "$dev/name" || continue
-        case "$name" in
-            xaga-steps|rubens-steps)
-                IFS= read -r steps < "$dev/in_count_raw" && [ "$steps" -ge 0 ]
-                return
-                ;;
-        esac
-    done
-    return 1
-}
-check 'Battery charge control' charge_thresholds
-check 'Step counter IIO' step_counter
-camera_nodes() {
-    # Codec and ISP nodes share video numbers. Count distinct sensor subdevices.
-    sensors=
-    camsv=
-    for node in /sys/class/video4linux/v4l-subdev* /sys/class/video4linux/video[0-9]*; do
-        [ -c "/dev/${node##*/}" ] && [ -r "$node/name" ] || continue
-        IFS= read -r name < "$node/name" || continue
-        case "${node##*/}/$name" in
-            v4l-subdev*/sensor[0-3]) sensors="$sensors $name" ;;
-            video*/mtk-cam\ camsv-?*\ main-stream) camsv=$name ;;
-        esac
-    done
-    for sensor in sensor0 sensor1 sensor2 sensor3; do
-        case " $sensors " in
-            *" $sensor "*) ;;
-            *) return 1 ;;
-        esac
-    done
-    [ -n "$camsv" ]
-}
-check 'Camera sensor and CAMSV nodes' camera_nodes
-exit "$failed"
+#!/usr/bin/python3 -I
+"""Run independent, read-only Rubens hardware checks."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import sys
+
+
+CHECKS = Path(__file__).resolve().with_name("checks")
+
+
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return number
+
+
+def run(section, timeout):
+    # GNU timeout also signals children of the shell, e.g. a hung systemctl.
+    command = ["timeout", "-k", "2", str(timeout), "/bin/sh",
+               CHECKS / "run.inc", CHECKS / (section + ".sh")]
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace")
+    except OSError as error:
+        return False, f"FAIL  {error}"
+    output = result.stdout.rstrip()
+    if result.returncode in (124, 137):
+        output += f"\nFAIL  timed out after {timeout}s"
+    elif result.returncode and not any(line.startswith("FAIL  ") for line in output.splitlines()):
+        output += f"\nFAIL  section exited with status {result.returncode}"
+    return result.returncode == 0, output.strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true", help="list sections without running checks")
+    parser.add_argument("-j", "--jobs", type=positive, default=4, help="parallel sections (default 4)")
+    parser.add_argument("--timeout", type=positive, default=15, help="seconds per section (default 15)")
+    parser.add_argument("sections", nargs="*", help="section names (default all)")
+    args = parser.parse_args()
+    available = sorted(path.stem for path in CHECKS.glob("*.sh") if path.is_file())
+    if not available:
+        parser.error(f"no sections in {CHECKS}")
+    unknown = set(args.sections) - set(available)
+    if unknown:
+        parser.error("unknown section(s) " + ", ".join(sorted(unknown)))
+    if args.list:
+        print(*available, sep="\n")
+        return 0
+
+    sections = list(dict.fromkeys(args.sections)) or available
+    failed = []
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        tasks = {name: pool.submit(run, name, args.timeout) for name in sections}
+        for name, task in tasks.items():
+            passed, output = task.result()
+            print(f"[{name}]\n{output}", flush=True)
+            if not passed:
+                failed.append(name)
+    print(f"{len(sections) - len(failed)}/{len(sections)} sections passed")
+    if failed:
+        print("Failed sections  " + ", ".join(failed))
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

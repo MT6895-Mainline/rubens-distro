@@ -151,7 +151,9 @@ At boot, systemd-tmpfiles links the [device commands](glue/tmpfiles.d/rubens-com
 Choose one of the alternatives separated by `|`.
 
 ```text
-sudo rubens-test                         # Read-only hardware and service self-test
+sudo rubens-test                         # Read-only hardware and service checks in parallel
+rubens-test --list                       # List available sections
+sudo rubens-test camera video            # Run only camera and video checks
 rubens-charge status                     # Show the current charge thresholds
 sudo rubens-charge enable|disable        # Toggle the charge limit (default stop 80%, resume 75%)
 sudo rubens-wifi-auto on|off|status      # Wi-Fi reconnect watchdog (every 5 minutes)

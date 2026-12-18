@@ -32,7 +32,24 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 - **TEE.** The kernel includes Microtrust TEEI 400. At boot, `teed.service` runs [teed-mt6895](https://github.com/MT6895-Mainline/teed-mt6895) from `/mnt/sysmod/glue/libexec/teed`. The four trusted applications ship under `/mnt/sysmod/glue/share/thh/ta`. The kernel reads the sensor ID before teed loads the secure SPI driver.
 - **Early boot.** Upstream initramfs provided the nvdata filenames, partition defaults and timing of firmware requests. The Rubens kernel's own provisioning helper documents its BT byte order. [MT6895 initramfs](https://github.com/MT6895-Mainline/initramfs)
 
+## Hardware self-test
+
+`sudo rubens-test` runs read-only sections in parallel. It prints each section as a block in selection order and exits with status 1 if any section fails or times out. A full run uses alphabetical order, four workers and a 15 second limit per section.
+
+```sh
+rubens-test --list
+sudo rubens-test
+sudo rubens-test camera video
+sudo rubens-test -j 1 --timeout 30 power input
+```
+
+Add a POSIX shell file to [scripts/checks](scripts/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](scripts/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
+
+The camera section detects the graph from the running device tree. Both builds check the four sensor subdevices and CAMSV. On ISP builds it also checks the cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
+
 ## Camera capture
+
+The following commands apply to the standard CAMSV kernel. The [Rubens hardware ISP build](../docs/CAMERA.md) uses CAM_RAW and provides NV12 video through PipeWire.
 
 The camera modules load from sysmod at boot. `sudo rubens-test` checks for four sensor subdevices and a CAMSV capture node. The test leaves the cameras off.
 
