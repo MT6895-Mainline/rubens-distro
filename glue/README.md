@@ -1,10 +1,10 @@
 # Rubens device services
 
-The initrd mounts cust read-only at `/mnt/sysmod` and binds its firmware and matching module tree into userdata. The rootfs hook installs the systemd generator and ALSA card links. The generator reads ABI 1 records from `/mnt/sysmod/glue/manifest`. Its early setup service links the packaged udev, kmod, networkd and tmpfiles config into `/run`, leaving system-wide overrides under `/etc` available. Scripts live in `/mnt/sysmod/glue/scripts`. The optional updater uses local images with `-f` and looks for future online releases under `MT6895-Mainline/rubens-distro`. It checks that the currently mounted store is the physical partition labelled `cust`.
+The initrd mounts cust read-only at `/mnt/sysmod` and binds its firmware and matching module tree into userdata. The rootfs hook installs the systemd generator and ALSA card links. The generator reads ABI 1 records from `/mnt/sysmod/glue/manifest`. Its early setup service links the packaged udev, kmod, networkd and tmpfiles config into `/run`, leaving system-wide overrides under `/etc` available. System scripts live in `/mnt/sysmod/glue/scripts` and standalone tools live in `/mnt/sysmod/glue/tools`. The optional updater uses local images with `-f` and looks for future online releases under `MT6895-Mainline/rubens-distro`. It checks that the currently mounted store is the physical partition labelled `cust`.
 
 Both Debian 13 builders install the common device packages and run `rootfs/install-glue.sh` after APT finishes. systemd-networkd matches the CDC NCM interface by `Type=gadget`, takes over the initrd USB address 172.16.42.1/16 and serves 172.16.42.2 to the attached host. Desktop audio uses alsa-ucm-conf, alsa-utils, PipeWire and WirePlumber. [Rootfs configuration](../docs/ROOTFS.md)
 
-To expose a command on the default user PATH, add its executable to `scripts/` and an `L` entry to [rubens-commands.conf](tmpfiles.d/rubens-commands.conf). At boot, systemd-tmpfiles creates the link under `/usr/local/bin` and preserves existing local overrides. Early boot services use absolute paths so they can run before these links exist.
+To expose a command on the default user PATH, add its executable to `tools/` (or `scripts/` if it also backs a systemd service) and an `L` entry to [rubens-commands.conf](tmpfiles.d/rubens-commands.conf). At boot, systemd-tmpfiles creates the link under `/usr/local/bin` and preserves existing local overrides. Early boot services use absolute paths so they can run before these links exist.
 
 ## Reference Debian image
 
@@ -43,7 +43,7 @@ sudo rubens-test camera video
 sudo rubens-test -j 1 --timeout 30 power input
 ```
 
-Add a POSIX shell file to [scripts/checks](scripts/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](scripts/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
+Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](tools/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
 
 The camera section detects the graph from the running device tree. Both builds check the four sensor subdevices and CAMSV. On ISP builds it also checks the cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
 

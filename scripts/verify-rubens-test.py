@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def exercise(work):
-    source = ROOT / "glue/scripts"
-    checks = work / "scripts/checks"
+    source = ROOT / "glue/tools"
+    checks = work / "tools/checks"
     checks.mkdir(parents=True)
     shutil.copy2(source / "rubens-test", checks.parent)
     shutil.copy2(source / "checks/run.inc", checks)

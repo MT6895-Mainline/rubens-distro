@@ -65,10 +65,10 @@ Set `LIBCAMERA_CROSS_FILE` for cross builds (auto-reuses `workspace/build/libcam
 Run as the desktop user while Back Camera is active in Snapshot:
 
 ```sh
-/mnt/sysmod/glue/scripts/rubens-focus --once         # Single scan and hold
-/mnt/sysmod/glue/scripts/rubens-focus --dioptres 2   # Manual focus (~50 cm)
-/mnt/sysmod/glue/scripts/rubens-focus --pause        # Pause continuous AF
-/mnt/sysmod/glue/scripts/rubens-focus --continuous   # Resume continuous AF
+/mnt/sysmod/glue/tools/rubens-focus --once         # Single scan and hold
+/mnt/sysmod/glue/tools/rubens-focus --dioptres 2   # Manual focus (~50 cm)
+/mnt/sysmod/glue/tools/rubens-focus --pause        # Pause continuous AF
+/mnt/sysmod/glue/tools/rubens-focus --continuous   # Resume continuous AF
 ```
 
 ### Flash LED (`rubens-flash`)
@@ -76,9 +76,9 @@ Run as the desktop user while Back Camera is active in Snapshot:
 Requires `video` group (granted by `70-rubens-camera.rules`):
 
 ```sh
-/mnt/sysmod/glue/scripts/rubens-flash --status
-/mnt/sysmod/glue/scripts/rubens-flash --torch on|off|<0..377>
-/mnt/sysmod/glue/scripts/rubens-flash --strobe [uA] [us]
+/mnt/sysmod/glue/tools/rubens-flash --status
+/mnt/sysmod/glue/tools/rubens-flash --torch on|off|<0..377>
+/mnt/sysmod/glue/tools/rubens-flash --strobe [uA] [us]
 ```
 
 ### Verification

@@ -44,7 +44,8 @@ flowchart LR
 | 目录 / 文件 | 职责 |
 | --- | --- |
 | `units/`、`units.enable` | 设备相关的 systemd 服务、drop-in 覆盖及启用关系 |
-| `scripts/` | 接入脚本（generator、setup）以及硬件控制、升级、诊断命令 |
+| `scripts/` | 接入脚本（generator、setup）及 systemd 服务脚本 |
+| `tools/` | 硬件控制、升级、诊断等独立命令工具（含 `rubens-test` 及其 `checks/`） |
 | `libexec/`、`share/` 等构建产物 | 构建 `sysmod` 时编译打包的自研/定制用户态组件（如 `teed` 守护进程、定制 `libfprint`、VCP VA-API 驱动等） |
 | `udev/`、`modprobe.d/`、`tmpfiles.d/`、`network/`、`run/` | 运行时注入系统的设备规则、模块参数、命令链接规则与网络配置 |
 | `alsa/ucm2/` | 板级 ALSA 音频路由配置 |
@@ -56,7 +57,7 @@ flowchart LR
 
 1. **注入服务**：systemd 启动早期运行 generator（`rubens-kernel-glue`），读取 `/mnt/sysmod/glue/manifest`，在 `/run/systemd/generator/` 中生成服务与依赖链接。
 2. **注入配置**：早期服务（`rubens-glue-setup`）读取 `manifest`，将 `udev`、`modprobe`、`tmpfiles`、`network` 等配置链接到内存中的 `/run/` 下（保留本地已有覆盖）。
-3. **暴露命令与库**：`systemd-tmpfiles` 根据 `/run/tmpfiles.d/` 中的规则，将 `scripts/` 中的常用命令链接到 `/usr/local/bin/`，并将 VA-API 驱动链接到系统的 DRI 目录。
+3. **暴露命令与库**：`systemd-tmpfiles` 根据 `/run/tmpfiles.d/` 中的规则，将 `tools/`（及兼作服务入口的 `scripts/`）中的常用命令链接到 `/usr/local/bin/`，并将 VA-API 驱动链接到系统的 DRI 目录。
 
 ---
 

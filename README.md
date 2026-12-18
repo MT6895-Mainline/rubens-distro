@@ -144,7 +144,7 @@ sudo systemctl set-default graphical.target       # Restore booting into the GNO
 
 ## In-House Services and Tools
 
-At boot, systemd-tmpfiles links the [device commands](glue/tmpfiles.d/rubens-commands.conf) from `/mnt/sysmod/glue/scripts/` into `/usr/local/bin`. Updating `cust` is enough to add new commands.
+At boot, systemd-tmpfiles links the [device commands](glue/tmpfiles.d/rubens-commands.conf) from `/mnt/sysmod/glue/scripts/` and `/mnt/sysmod/glue/tools/` into `/usr/local/bin`. Updating `cust` is enough to add new commands.
 
 Choose one of the alternatives separated by `|`.
 
