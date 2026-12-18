@@ -8,7 +8,7 @@ Linux distribution project for the Xiaomi Redmi K50 (`rubens`, MT6895): build th
 boot/       U-Boot packing script
 firmware/   device firmware
 rootfs/     Debian 13 (GNOME / Orbital Server) root filesystem build and packing scripts
-src/        In-house sources
+src/        Device components
 kernel/     sysmod image packing, verification scripts and the kernel submodule
 glue/       Device-coupled userspace layer (systemd units ...): packed into the cust partition
 scripts/    Host-side helper scripts
@@ -115,7 +115,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Modem | Untested | No `/dev/wwan*` or `/dev/ccci*` |
 | GPS/GNSS | Untested | `conninfra` `GPS=[0]`, no `/dev/gnss*` |
 | IR TX | Working | |
-| Camera | Partial | All four sensors load automatically. Tested packed RAW10 capture at about 30 fps through ISP7.1 CAMSV. [Modes and test commands](glue/README.md#camera-capture) |
+| Camera | Working | |
 | TEE  | Working | Microtrust ISEE |
 | KVM  | Working | refer to [ENABLE_KVM.md](docs/ENABLE_KVM.md) |
 | Fingerprint | Working | |

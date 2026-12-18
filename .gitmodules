@@ -19,3 +19,7 @@
 	path = src/libfprint
 	url = https://github.com/MT6895-Mainline/libfprint.git
 	branch = fpc1022
+[submodule "src/libcamera"]
+	path = src/libcamera
+	url = https://github.com/MT6895-Mainline/libcamera.git
+	branch = master

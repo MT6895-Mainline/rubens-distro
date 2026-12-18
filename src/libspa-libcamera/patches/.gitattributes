@@ -1,0 +1,2 @@
+# A unified diff prefixes each context line with a space, including blank lines.
+*.patch whitespace=-space-before-tab,-blank-at-eol

@@ -1,0 +1,25 @@
+Use the model string view and frame plane span returned by libcamera 0.7.
+
+--- a/spa/plugins/libcamera/libcamera-device.cpp
++++ b/spa/plugins/libcamera/libcamera-device.cpp
+@@ -66,7 +66,7 @@
+ static std::string cameraModel(const Camera& camera)
+ {
+ 	if (auto model = camera.properties().get(properties::Model))
+-		return std::move(model.value());
++		return std::string(model.value());
+ 
+ 	return camera.id();
+ }
+--- a/spa/plugins/libcamera/libcamera-utils.cpp
++++ b/spa/plugins/libcamera/libcamera-utils.cpp
+@@ -118,8 +118,8 @@
+ 	Stream *stream = impl->config->at(0).stream();
+ 	const std::vector<std::unique_ptr<FrameBuffer>> &bufs =
+ 			impl->allocator->buffers(stream);
+-	const std::vector<libcamera::FrameBuffer::Plane> &planes = bufs[0]->planes();
++	const auto planes = bufs[0]->planes();
+ 	int fd = -1;
+ 	uint32_t buffers_blocks = 0;
+ 
+ 	for (const FrameBuffer::Plane &plane : planes) {

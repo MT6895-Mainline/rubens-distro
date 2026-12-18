@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Control the active Rubens main camera through the desktop PipeWire session."""
+import argparse
+import json
+import subprocess
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--continuous", action="store_true", help="Resume continuous autofocus")
+    actions.add_argument("--once", action="store_true", help="Scan once and hold the result")
+    actions.add_argument("--pause", action="store_true", help="Stop moving during continuous AF")
+    actions.add_argument("--dioptres", type=float, help="Set manual focus, e.g. 2 for about 50 cm")
+    args = parser.parse_args()
+
+    graph = json.loads(subprocess.check_output(["pw-dump"]))
+    for obj in graph:
+        info = obj.get("info", {})
+        props = info.get("props", {})
+        if (props.get("api.libcamera.path") == "rubens:0"
+                and props.get("media.class") == "Video/Source"
+                and info.get("state") == "running"):
+            break
+    else:
+        parser.error("Open the main camera and keep its preview active")
+
+    # Node and custom property IDs can change between boots or library builds.
+    fields = {p.get("description"): p for p in info["params"]["PropInfo"]}
+    if not {"AfMode", "AfTrigger", "AfPause", "LensPosition"} <= fields.keys():
+        parser.error("The main camera has no calibrated focus controls")
+    if args.dioptres is not None:
+        limits = fields["LensPosition"]["type"]
+        if not limits["min"] <= args.dioptres <= limits["max"]:
+            parser.error(f"Focus must be in [{limits['min']}, {limits['max']}] dioptres")
+        values = {"AfMode": 0, "LensPosition": args.dioptres}
+    elif args.once:
+        values = {"AfMode": 1, "AfTrigger": 0}
+    elif args.pause:
+        values = {"AfPause": 0}
+    else:
+        values = {"AfMode": 2, "AfPause": 2}
+
+    controls = {}
+    for name, value in values.items():
+        key = fields[name]["id"]
+        if isinstance(key, str) and key.startswith("id-"):
+            key = int(key[3:], 16)
+        controls[str(key)] = value
+    subprocess.run(["pw-cli", "set-param", str(obj["id"]), "Props", json.dumps(controls)],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,3 @@
+option('plugin_src', type : 'string', description : 'Patched PipeWire spa/plugins/libcamera directory')
+option('spa_include', type : 'string', description : 'PipeWire spa/include directory')
+option('camera_sdk', type : 'string', description : 'Staged libcamera 0.7 SDK with include/ and lib/')

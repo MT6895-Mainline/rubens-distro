@@ -1,0 +1,19 @@
+Keep the borrowed DMA-BUF descriptor alive until the allocator releases it.
+Closing it a second time on stream teardown can break camera switching.
+
+--- a/spa/plugins/libcamera/libcamera-utils.cpp
++++ b/spa/plugins/libcamera/libcamera-utils.cpp
+@@ -165,10 +165,10 @@
+ 			munmap(SPA_PTROFF(b->ptr, -d[0].mapoffset, void),
+ 					d[0].maxsize - d[0].mapoffset);
+ 		}
+-		if (SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_ALLOCATED)) {
+-			close(d[0].fd);
+-		}
++		/* FrameBufferAllocator owns these DMA-BUFs until freeBuffers(). */
++		if (SPA_FLAG_IS_SET(b->flags, BUFFER_FLAG_ALLOCATED))
++			d[0].fd = -1;
+ 		d[0].type = SPA_ID_INVALID;
+ 	}
+ 
+ 	freeBuffers(impl, port);

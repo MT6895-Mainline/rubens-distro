@@ -200,6 +200,19 @@ def write_glue_manifest(glue: Path):
     print(f"glue manifest: {manifest}", flush=True)
 
 
+def stage_isp(stage, out_dir):
+    """Private libcamera and matching SPA module for the full Rubens graph."""
+    glue = stage / "glue"
+    for name in ("libcamera.so.0.7", "libcamera-base.so.0.7"):
+        install(out_dir / "libcamera/lib" / name, glue / "libcamera/lib" / name)
+    for name in ("libspa-libcamera.so", "COPYING"):
+        install(out_dir / "libspa-libcamera" / name, glue / "spa-0.2/libcamera" / name)
+    shutil.copytree(DISTRO / "src/rubens-camera/glue", glue, dirs_exist_ok=True)
+    # The CCD remoteproc is backed by the userspace composer. ccd_load()
+    # ignores the contents but remoteproc requires a non-empty firmware file.
+    (stage / "lib/firmware/remoteproc_scp").write_text("Rubens userspace CCD transport\n")
+
+
 def stage_boot(stage, kernel, initrd, version):
     boot = stage / "boot"
     image = kernel / "arch/arm64/boot/Image"
@@ -295,6 +308,8 @@ def main():
         run(sys.executable, DISTRO / "firmware/stage.py", "--stage", stage / "lib/firmware")
         glue = stage / "glue"
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
+        if os.environ.get("RUBENS_FULL_ISP") == "1":
+            stage_isp(stage, out_dir)
         stage_teed(glue, work)
         stage_libfprint(glue, work)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):

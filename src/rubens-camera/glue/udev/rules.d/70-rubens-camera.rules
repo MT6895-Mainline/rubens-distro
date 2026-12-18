@@ -1,0 +1,3 @@
+# Only the camera DMA heap and CCD control node are needed by this handler.
+SUBSYSTEM=="dma_heap", KERNEL=="mtk_mm", GROUP="video", MODE="0660"
+SUBSYSTEM=="mtk_ccd", KERNEL=="mtk_ccd", GROUP="video", MODE="0660"
