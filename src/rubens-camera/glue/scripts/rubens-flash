@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Control the Redmi K50 (rubens) camera flash LED (white:flash).
+set -euo pipefail
+
+LED=/sys/class/leds/white:flash
+
+usage() {
+    cat <<'EOF'
+Usage: rubens-flash [--status | --torch <on|off|0..377> | --strobe [uA] [us]]
+  --status                 Print current LED brightness and flash settings
+  --torch on|off|<level>   Toggle or set torch brightness (default on: 120)
+  --strobe [uA] [us]       Trigger flash strobe (defaults: 750000 uA, 200000 us)
+EOF
+}
+
+if [[ ! -d "$LED" ]]; then
+    echo "rubens-flash: $LED not found" >&2
+    exit 1
+fi
+
+cmd=${1:-"--status"}
+case "$cmd" in
+    --status)
+        for f in brightness max_brightness flash_brightness max_flash_brightness flash_timeout max_flash_timeout flash_strobe; do
+            [[ -e "$LED/$f" ]] && printf '%s=%s\n' "$f" "$(cat "$LED/$f")"
+        done
+        ;;
+    --torch)
+        val=${2:-on}
+        case "$val" in
+            on)  val=120 ;;
+            off) val=0 ;;
+        esac
+        printf '%s\n' "$val" > "$LED/brightness"
+        echo "torch brightness=$val"
+        ;;
+    --strobe)
+        ua=${2:-750000}
+        us=${3:-200000}
+        printf '%s\n' "$ua" > "$LED/flash_brightness"
+        printf '%s\n' "$us" > "$LED/flash_timeout"
+        printf '1\n' > "$LED/flash_strobe"
+        echo "strobe triggered (${ua} uA, ${us} us)"
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

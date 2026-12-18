@@ -1,3 +1,5 @@
 # Only the camera DMA heap and CCD control node are needed by this handler.
 SUBSYSTEM=="dma_heap", KERNEL=="mtk_mm", GROUP="video", MODE="0660"
 SUBSYSTEM=="mtk_ccd", KERNEL=="mtk_ccd", GROUP="video", MODE="0660"
+# Allow video group to drive the camera flash LED (torch / strobe).
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="white:flash", RUN+="/bin/sh -c 'chgrp video /sys%p/brightness /sys%p/flash_brightness /sys%p/flash_timeout /sys%p/flash_strobe && chmod 0660 /sys%p/brightness /sys%p/flash_brightness /sys%p/flash_timeout /sys%p/flash_strobe'"
