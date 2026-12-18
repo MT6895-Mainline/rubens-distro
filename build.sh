@@ -3,6 +3,7 @@ set -euo pipefail
 usage() {
     echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|libcamera|libspa-libcamera|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean}'
     echo 'The bionic target reads the Android 14 factory super.img from RUBENS_STOCK_SUPER.'
+    echo 'Set KERNEL_SRC to build a Linux worktree. Use a separate SCRATCH for each worktree.'
     echo 'Rootfs builds use /tmp by default. --no-tmp retains the trees under SCRATCH/rootfs.'
 }
 target=
@@ -84,7 +85,7 @@ cmd_boot() {
     fix_owner "$OUT_DIR/boot.img"
 }
 cmd_linux() {
-    local ksrc=$DISTRO/kernel/linux
+    local ksrc=${KERNEL_SRC:-$DISTRO/kernel/linux}
     if [[ ! -f $KERNEL_OUT/.config ]]; then
         mkdir -p "$KERNEL_OUT"
         make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 defconfig
