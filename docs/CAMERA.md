@@ -11,18 +11,18 @@ In-process CCD composer and libcamera pipeline (`src/libcamera/src/libcamera/pip
 | Macro (GC02M1) preview | Working | 1600×1200 → 1600×1200 NV12, ~30 fps, rotate-90 |
 | Ultra Wide (S5K4H7) preview | Working | 3264×2448 → 1604×1200 NV12, ~30 fps, rotate-90 |
 | Per-frame `ScalerCrop` | Working | Sensor-coordinate crop |
-| Exposure (AE / manual) | Working | Frame-start scheduled, N+2 write delay |
+| Exposure (AE / manual) | Working | AE capped at 10/20/30 ms (30 fps); manual `ExposureTime` up to 100 ms (auto-stretches `VBLANK`) |
 | White balance (AWB / manual) | Working | Per-sensor `ISP_param.db` `ct2` baseline + EEPROM `rubens_awb` prior + residual metering |
 | Multi-CT CCM & LSCI | Working | 5-slot CCM interpolation + 4-slot LSCI from Rubens `ISP_param.db` (`wb_lsci` cached) |
 | Black level (OBC) | Working | Per-sensor `obcofst` from Rubens `ISP_param.db` (`0x31040` words 46–49) |
 | Demosaic (DM) | Working | Per-sensor `dm` from Rubens `ISP_param.db` (`0x50400` / `0x18b90`) |
-| BPC & G2C | Working | `bpcbpc`/`bpcct`/`bpcpdc`/`g2c` verified byte-identical to Rubens `ISP_param.db` |
-| Autofocus (IMX582) | Working | Hybrid PDAF + CDAF; `PD02` 8×8 DCC bilinear lookup via `rubens_pdaf` |
+| BPC, GGM & G2C | Working | `bpcbpc` 3-tier gain-adaptive (ISO `<12x`/`≥12x`/`≥20x`); `bpcct`/`bpcpdc`/`g2c`/`ggm` byte-identical to Rubens DB |
+| Autofocus (IMX582) | Working | Hybrid PDAF + CDAF; `PD01` 4×20 optical GainMap + `PD02` 8×8 DCC via `rubens_pdaf` |
 | Flash LED (torch / strobe) | Working | `/sys/class/leds/white:flash` (`video` group writable) + `rubens-flash` |
 | EEPROM sysfs exports | Working | Read-only `rubens_awb`, `rubens_focus`, `rubens_lsc` (1868 B), `rubens_pdaf` (1501 B) |
 | Second-source IMX582 (`_2`) | Working | Verified byte-identical CCM/OBC/LSCI to `rubensimx582_mipi_raw` |
-| Unit OTP LSC fitting | Missing | Raw `rubens_lsc` exported; not fitted into 32 KB ISP 7.1 `LSCI` |
-| Remaining ISP 7.1 blocks | Borrowed | GGM (sRGB), LTM, CNR, SNR, EE still from `xaga_meta_blob.h` |
+| Unit OTP LSC fitting | Working | 15×15×4 Q13 `rubens_lsc / lscotptbl` applied to 32 KB `LSCI` s20 poly tables |
+| Remaining P2/TNC blocks | Missing | LTM, CNR, SNR, EE, color live in P2/IMGSYS/TNC (not in `CAM_RAW` preview CQ) |
 | Full-res still / 4K / 60 fps | Missing | Preview scenarios only |
 | Multi-camera concurrent / SAT | Missing | Single exclusive `/dev/mtk_ccd` session |
 | Hardware AAO/AAHO 3A | Missing | Software centre-weighted metering on NV12 |
@@ -101,8 +101,8 @@ Native `cam` tests and PipeWire share an exclusive lock on `/dev/mtk_ccd`; run n
 ## Implementation Notes
 
 - **Pipeline**: `rubens.cpp`, `rubens_composer.c`, `geometry.c`, `controls.cpp`, `phase.cpp`, `profiles.h`, `rubens_tuning.h`. Reuses `xaga/composer` CQ writer, descriptor tables, and `kXagaMetaBlob` baseline without modifying Xaga files.
-- **Tuning overrides**: `rubens_tuning.h` embeds per-sensor 5-slot CCM (`entry[0]` `ct0–ct4`, matched directly against per-sensor `(Rgain, Bgain)`), 4-slot 32 KB `LSCI`, and `dm` extracted from `/vendor/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/rubens_<sensor>/mt6895/ISP_param.db`. `rubens_composer.c` caches the active LSCI slot for the `wb_lsci` fallback buffer. `controls.cpp` initializes `factory_` from each sensor's `ct2` `(Rgain, Bgain)`. `geometry.c` writes per-sensor `obcofst` (`-64.0` / GC02M1 `-64.25`) into `0x31040` words 46–49 and `dm` into `0x50400` (preserving upper control bits and reserved words 13–14). `bpcbpc`, `bpcct`, `bpcpdc`, and `g2c` in `kXagaMetaBlob` are already byte-identical to Rubens `ISP_param.db` `entry[0]`.
-- **Frame timing & PDAF**: Standard V4L2 exposure/gain writes at frame-start take effect at `N + 2`. IMX582 sends 992×1488 packed RAW10 PD on VC1 (SENINF pad 6); kernel queues CAMSV output address with the matching RAW CQ slot. `controls.cpp` bilinearly samples the `rubens_pdaf` `PD02` 8×8 DCC grid (`÷ 64.0`) at the active `AfWindows` center, falling back to `(near - far) / 2` if absent.
+- **Tuning overrides**: `rubens_tuning.h` embeds per-sensor 5-slot CCM (`entry[0]` `ct0–ct4`, matched directly against per-sensor `(Rgain, Bgain)`), 4-slot 32 KB `LSCI`, golden `lscotptbl` (15×15×4 Q13), and `dm` extracted from `/vendor/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/rubens_<sensor>/mt6895/ISP_param.db`. `rubens_composer.c` scales each 16×16×4 `LSCI` cell's 20-bit sign-magnitude polynomial coefficients once at init by the normalized `rubens_lsc / lscotptbl` ratio (`LSCI[ch] = OTP[3 - ch]`) and caches the active slot for `wb_lsci`. `controls.cpp` initializes `factory_` from each sensor's `ct2` `(Rgain, Bgain)`. `geometry.c` writes per-sensor `obcofst` (`-64.0` / GC02M1 `-64.25`) and 3-tier gain-adaptive `bpcbpc` into `0x31040`, and `dm` into `0x50400`. `bpcct`, `bpcpdc`, `g2c`, and `ggm` match Rubens DBs byte-for-byte.
+- **Frame timing & PDAF**: Standard V4L2 exposure/gain writes at frame-start take effect at `N + 2`. IMX582 sends 992×1488 packed RAW10 PD on VC1 (SENINF pad 6); kernel queues CAMSV output address with the matching RAW CQ slot. `controls.cpp` loads `rubens_pdaf` `PD01` (4×20 L/R optical GainMap) to flatten corner vignetting in `phase.cpp` and bilinearly samples `PD02` (8×8 DCC, `÷ 64.0`) at the active `AfWindows` center, falling back to `(near - far) / 2` if absent.
 - **EEPROM sysfs**: `rubens-calibration.h` reads sensor EEPROM once during `search_sensor()` while powered (read-only, 128 B chunks). `rubens_awb` and `rubens_lsc` (1868 B at `0x078C`) are exposed on all four sensors; `rubens_focus` and `rubens_pdaf` (1501 B at `0x16C1`) on IMX582 only.
 - **Permissions**: `70-rubens-camera.rules` grants `video` group `0660` access to `mtk_mm` DMA heap, `mtk_ccd`, and `white:flash` LED controls. `/lib/firmware/remoteproc_scp` is a dummy marker required by remoteproc; `remoteproc_ccd` should return to `offline` after all clients stop.
 - **Verification baseline**: Verified on Redmi K50, Debian 13, kernel 7.3.6 build #25 (`kernel-rubens-isp.img`): all 4 cameras 29.97–30.03 fps, 89/89 frame changes, `rubens_lsc`/`rubens_pdaf` exposed, `pdaf_center_slope=165.914 (8x8 DCC)` loaded, `white:flash` `root:video 0660`, `rubens-flash` tested. Bright grey-card colour checks, Snapshot file saving, audio sync, and long recordings remain unverified.
