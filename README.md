@@ -171,10 +171,16 @@ Thanks to the following projects and materials:
 
 - vendor Android kernel (MT6895, LineageOS 23.0): <https://github.com/ProjectRubens/android_kernel_xiaomi_mt6895>
 - device tree for Redmi K50 (rubens): <https://github.com/Redmi-K50/device_xiaomi_rubens> , based on <https://github.com/wbs306/device_xiaomi_xaga>
-- kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux>
+- kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux> (branch `mt6895-xiaomi-rubens-rolling`)
+- MT6895 initramfs (early boot / `nvdata` reference): <https://github.com/MT6895-Mainline/initramfs>
 
 ### Other upstream dependencies
 
 - U-Boot: <https://github.com/MT6895-Mainline/u-boot> (branch `rubens/bringup`)
-- Orbital (server panel): <https://github.com/AthBe1337/Orbital>
+- VA-API driver for MTK VCP: <https://github.com/MT6895-Mainline/vaapi-mtk-vcp> (branch `rubens`, based on [libva](https://github.com/intel/libva))
+- TEE daemon (`teed-mt6895`): <https://github.com/MT6895-Mainline/teed-mt6895>
+- libfprint (FPC1022 driver): <https://github.com/MT6895-Mainline/libfprint> (branch `fpc1022`)
+- libcamera (Rubens ISP 7.1 pipeline): <https://github.com/MT6895-Mainline/libcamera>
+- PipeWire SPA libcamera plugin: [PipeWire 1.4.2](https://deb.debian.org/debian/pool/main/p/pipewire/pipewire_1.4.2.orig.tar.bz2) (with Rubens patches in `src/libspa-libcamera/`)
+- Orbital (server panel): <https://github.com/AthBe1337/Orbital> (packaged fork: <https://github.com/57UU/Orbital>, branch `sirius/auto-screen-off`)
 - base system: Debian 13 (Trixie) arm64
