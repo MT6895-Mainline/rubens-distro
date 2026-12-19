@@ -94,7 +94,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | --- | --- | --- |
 | CPU | Working | |
 | GPU | Working | |
-| NPU | Partial | [APUSYS on Rubens](docs/NPU.md) · Dual-core MDLA inference verified, MVPU discovery only |
+| NPU | Working | [APUSYS on Rubens](docs/NPU.md) |
 | UFS | Working | |
 | Display | Working | |
 | Backlight | Working | |
