@@ -62,6 +62,24 @@ def arm64_cc(work):
     return "cc" if platform.machine() in ("aarch64", "arm64") else "aarch64-linux-gnu-gcc"
 
 
+def stage_gps_bridge(glue, work):
+    source = DISTRO / "src/mt6895-gps-bridge"
+    if not (source / "Makefile").is_file():
+        return
+    build = work / "gps-bridge-build"
+    build.mkdir(parents=True, exist_ok=True)
+    cc = arm64_cc(work)
+    run(cc, "-O2", "-Wall", "-Wextra", "-o", build / "mt6895-gps-bridge",
+        source / "mt6895-gps-bridge.c", "-lutil")
+    run("clang", "--target=aarch64-linux-gnu", "-O2", "-fPIC", "-shared",
+        "-nostdlib", "-ffreestanding", "-fno-stack-protector", "-fuse-ld=lld",
+        "-o", build / "libmnld_shim.so", source / "mnld_shim.c")
+    (glue / "libexec").mkdir(exist_ok=True)
+    (glue / "lib").mkdir(exist_ok=True)
+    shutil.copy2(build / "mt6895-gps-bridge", glue / "libexec/mt6895-gps-bridge")
+    shutil.copy2(build / "libmnld_shim.so", glue / "lib/libmnld_shim.so")
+
+
 def stage_teed(glue, work):
     source = DISTRO / "src/teed-mt6895"
     if not (source / "CMakeLists.txt").is_file():
@@ -200,17 +218,21 @@ def write_glue_manifest(glue: Path):
     print(f"glue manifest: {manifest}", flush=True)
 
 
-def stage_isp(stage, out_dir):
-    """Private libcamera and matching SPA module for the full Rubens graph."""
-    glue = stage / "glue"
+def stage_camera(glue, work):
+    """Build the Rubens libraries and SPA plugin against the same private SDK."""
+    if not (DISTRO / "src/libcamera/meson.build").is_file():
+        raise ValueError("initialize src/libcamera with git submodule update --init src/libcamera")
+    prefix = work / "camera-install"
+    run("bash", DISTRO / "scripts/build-libcamera.sh", "sysmod", cwd=DISTRO,
+        env={**os.environ, "SCRATCH": str(work.parent), "OUT_DIR": str(prefix)})
     for name in ("libcamera.so.0.7", "libcamera-base.so.0.7"):
-        install(out_dir / "libcamera/lib" / name, glue / "libcamera/lib" / name)
+        install(prefix / "libcamera/lib" / name, glue / "libcamera/lib" / name)
     for name in ("libspa-libcamera.so", "COPYING"):
-        install(out_dir / "libspa-libcamera" / name, glue / "spa-0.2/libcamera" / name)
+        install(prefix / "libspa-libcamera" / name, glue / "spa-0.2/libcamera" / name)
     shutil.copytree(DISTRO / "src/rubens-camera/glue", glue, dirs_exist_ok=True)
     # The CCD remoteproc is backed by the userspace composer. ccd_load()
     # ignores the contents but remoteproc requires a non-empty firmware file.
-    (stage / "lib/firmware/remoteproc_scp").write_text("Rubens userspace CCD transport\n")
+    (glue.parent / "lib/firmware/remoteproc_scp").write_text("Rubens userspace CCD transport\n")
 
 
 def stage_npu_mt6895(glue, scratch, out_dir):
@@ -336,9 +358,9 @@ def main():
         run(sys.executable, DISTRO / "firmware/stage.py", "--stage", stage / "lib/firmware")
         glue = stage / "glue"
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
-        if os.environ.get("RUBENS_FULL_ISP") == "1":
-            stage_isp(stage, out_dir)
+        stage_camera(glue, work)
         stage_teed(glue, work)
+        stage_gps_bridge(glue, work)
         stage_libfprint(glue, work)
         stage_npu_mt6895(glue, scratch, out_dir)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):
@@ -348,6 +370,11 @@ def main():
             runtime = DISTRO / "bionic/rubens-android14.tar.xz"
         with tarfile.open(runtime) as archive_file:
             archive_file.extractall(stage / "bionic", filter="data")
+        extra_libs = DISTRO / "bionic/libs"
+        if extra_libs.is_dir():
+            for lib_archive in sorted(extra_libs.glob("*.tar.xz")):
+                with tarfile.open(lib_archive) as archive_file:
+                    archive_file.extractall(stage / "bionic", filter="data")
         stage_modules(stage, kernel)
         stage_vaapi(stage, work)
         write_glue_manifest(glue)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Rubens MT6895 GNSS NMEA bridge (on-demand)
+After=rubens-vendor-firmware.service
+Requires=rubens-vendor-firmware.service
+ConditionPathExists=/dev/gpsdl0
+ConditionPathExists=/dev/gpsdl1
+
+[Service]
+Type=simple
+ExecStart=/mnt/sysmod/glue/libexec/mt6895-gps-bridge --pty-link /run/rubens-gps/nmea --state-dir /run/rubens-gps/state --shim /mnt/sysmod/glue/lib/libmnld_shim.so
+Restart=no
+TimeoutStopSec=5
