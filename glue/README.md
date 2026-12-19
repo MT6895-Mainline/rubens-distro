@@ -27,7 +27,7 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 
 - **Audio quirks.** Upstream has an xaga-specific headset microphone switch and UCM profile. The K50 profile uses the actual Rubens mixer names and routing from its snapshot. [MT6895 quirks](https://github.com/MT6895-Mainline/quirks)
 - **VCP and VA-API.** `./build.sh sysmod` builds `src/vaapi-mtk-vcp` and packages the driver alongside the Rubens V4L2 codec modules. The build needs an arm64 Linux C toolchain targeting Debian trixie with glibc, Linux UAPI, libva and libdrm development headers. It uses `cc` on arm64 and `aarch64-linux-gnu-gcc` on other hosts. For a cross SDK, place its compiler wrapper at `$SCRATCH/vaapi-cc` or set `VAAPI_CC` to override the compiler command. At boot, `rubens-vendor-firmware` stages the matching stock VCP firmware and systemd-tmpfiles links the backend into Debian's DRI directory under both `mtk_vcp` and the render node's DRM name, `panthor`. Both rootfs flavors include `vainfo`. Run `vainfo --display drm --device /dev/dri/renderD128` to list the profiles. [Rubens VA-API driver](https://github.com/MT6895-Mainline/vaapi-mtk-vcp/tree/rubens)
-- **Camera.** The Rubens kernel exposes all four sensors through the ISP7.1 CAMSV media graph. See [Camera capture](#camera-capture) for the tested RAW10 modes.
+- **Camera.** The Rubens kernel exposes all four sensors through the full ISP 7.1 graph. See [Camera capture](#camera-capture) for an NV12 streaming test.
 - **Fingerprint.** The built-in FPC1022 TEE driver probes the FPC1542 L11 (HWID `0x1e22`) on SPI3 using the Rubens VFP supply. Debian's fprintd loads the [MT6895 libfprint driver](https://github.com/MT6895-Mainline/libfprint/tree/fpc1022) from `/mnt/sysmod/glue/libexec/fprint`. Its systemd drop-in grants access to `/dev/teei_fp` and `/dev/isee_tee0`. The new driver uses `/var/lib/fprint/fpc1022.db`. Templates from the earlier Android HAL are not migrated.
 - **TEE.** The kernel includes Microtrust TEEI 400. At boot, `teed.service` runs [teed-mt6895](https://github.com/MT6895-Mainline/teed-mt6895) from `/mnt/sysmod/glue/libexec/teed`. The four trusted applications ship under `/mnt/sysmod/glue/share/thh/ta`. The kernel reads the sensor ID before teed loads the secure SPI driver.
 - **Early boot.** Upstream initramfs provided the nvdata filenames, partition defaults and timing of firmware requests. The Rubens kernel's own provisioning helper documents its BT byte order. [MT6895 initramfs](https://github.com/MT6895-Mainline/initramfs)
@@ -46,31 +46,21 @@ sudo rubens-test -j 1 --timeout 30 power input
 
 Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](tools/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
 
-The camera section detects the graph from the running device tree. Both builds check the four sensor subdevices and CAMSV. On ISP builds it also checks the cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
+The camera section requires the full ISP graph with a CCD link. It checks the four sensor subdevices, CAMSV, cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
 
 The NPU section checks the APUSYS character device, code and data IOMMUs, system DMA heap, mailbox and watchdog interrupts, and the stock APU middleware and Neuron libraries. It leaves `/dev/apusys` unopened so an idle NPU stays asleep. For active command, memory reclamation and convolution tests, see the [MT6895 APUSYS selftests](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst).
 
 ## Camera capture
 
-The following commands apply to the standard CAMSV kernel. The [Rubens hardware ISP build](../docs/CAMERA.md) uses CAM_RAW and provides NV12 video through PipeWire.
+The [Rubens ISP pipeline](../docs/CAMERA.md) supplies NV12 video through PipeWire. Run `sudo rubens-test camera` for a read-only check that leaves the sensors off.
 
-The camera modules load from sysmod at boot. `sudo rubens-test` checks for four sensor subdevices and a CAMSV capture node. The test leaves the cameras off.
-
-For a capture test, use `cam` from Debian’s `libcamera-tools`. Run `cam -l` to find the camera number for each sensor. The order can change at boot. This example selects the main camera by its sensor name and streams 32 frames without saving images.
+For a streaming test, close camera clients and use the `cam` executable from `build/libcamera/bin/` on the phone. These commands list the cameras and capture 32 frames from the main sensor without saving images.
 
 ```sh
-camera=$(cam -l | sed -n "s/^\([0-9][0-9]*\): 'sensor0'.*/\1/p")
-cam -c "$camera" -s role=raw,width=4000,height=3000,pixelformat=SBGGR10_CSI2P --strict-formats --capture=32
+export LD_LIBRARY_PATH=/mnt/sysmod/glue/libcamera/lib
+./cam -l
+./cam -c rubens:0 -s role=viewfinder,pixelformat=NV12 --strict-formats --capture=32
 ```
-
-| Sensor | Camera | Resolution | libcamera format | Bytes per line |
-| --- | --- | --- | --- | --- |
-| sensor0 | IMX582 main | 4000 × 3000 | SBGGR10_CSI2P | 5008 |
-| sensor1 | IMX596 front | 2592 × 1952 | SRGGB10_CSI2P | 3248 |
-| sensor2 | GC02M1 macro | 1600 × 1200 | SRGGB10_CSI2P | 2000 |
-| sensor3 | S5K4H7 ultrawide | 3264 × 2448 | SGRBG10_CSI2P | 4080 |
-
-These modes deliver packed Bayer data with a 16-byte aligned stride. Color processing, automatic exposure and autofocus still need validation.
 
 ## FFmpeg hardware decode
 

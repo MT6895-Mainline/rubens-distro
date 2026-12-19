@@ -110,12 +110,20 @@ def check(sensor, frames):
     gains = [tuple(map(float, f["ColourGains"].strip("[] ").split(","))) for f in frames]
     if any(len(pair) != 2 or not all(0.5 < value < 4 for value in pair) for pair in gains):
         raise RuntimeError(f"rubens:{sensor} invalid red/blue gains")
-    if len({pair for f, pair in zip(frames, gains) if f["AwbEnable"] == "false"}) != 1:
+    if len(set(gains[:64])) != 1:
         raise RuntimeError(f"rubens:{sensor} white balance changed while disabled")
+    # A two-frame lock is shorter than the ISP queue. Resume at the held
+    # gains even if the pre-lock frames suggested further corrections.
+    if len(set(gains[86:90])) != 1:
+        raise RuntimeError(f"rubens:{sensor} white balance jumped across a short lock")
+    for i, (prev, curr) in enumerate(zip(gains, gains[1:]), 1):
+        if any(abs(b / a - 1) > 0.012 for a, b in zip(prev, curr)):
+            raise RuntimeError(f"rubens:{sensor} AWB step at frame {i}: {prev} -> {curr}")
     print(f"rubens:{sensor} final R/B gains {gains[-1][0]:.2f}/{gains[-1][1]:.2f}")
     for i, frame in enumerate(frames):
         auto = "false" if i < 64 else "true"
-        if frame["AeEnable"] != auto or frame["AwbEnable"] != auto:
+        awb = "false" if 87 <= i < 89 else auto
+        if frame["AeEnable"] != auto or frame["AwbEnable"] != awb:
             raise RuntimeError(f"rubens:{sensor} AE/AWB state out of sync at frame {i}")
         expected = f"(0, 0)/{NATIVE[sensor]}"
         if not sensor and i == 72:
@@ -204,7 +212,14 @@ def run_tests(args, ccd):
       ScalerCrop: [[800, 600, 2400, 1800]]
       AfMetering: 1
       AfWindows: [[400, 300, 1000, 800]]
-  - 90:
+"""
+        script += """  - 87:
+      AwbEnable: false
+  - 89:
+      AwbEnable: true
+"""
+        if not sensor:
+            script += """  - 90:
       AfMode: 1
       AfMetering: 1
       AfWindows: [[1300, 1000, 1400, 1000]]

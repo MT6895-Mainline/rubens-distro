@@ -50,13 +50,17 @@ check {name} true
     run("-j", "0", status=2)
     print("PASS discovery, symlink, parallelism, output order, failures, timeout and selection")
 
-    # Match the RAW graph on a host without video hardware. Number the nodes
+    # Match the full ISP graph on a host without video hardware. Number the nodes
     # out of order and put the CCD at index zero to catch positional probes.
     def fixture(name, content):
         content = content.replace("/sys/class/video4linux/", "./nodes/")
         content = content.replace("/sys/class/remoteproc/", "./processors/")
         content = content.replace("/proc/device-tree/soc@0/camisp@1a000000", "./camisp")
         content = content.replace("/sys/class/leds/white:flash", "./flash")
+        content = content.replace("/mnt/sysmod/glue", "./glue")
+        content = content.replace("/lib/firmware/remoteproc_scp", "./remoteproc_scp")
+        content = content.replace("/run/systemd/user/", "./run/systemd/user/")
+        content = content.replace("/run/rubens-camera/", "./run/rubens-camera/")
         content = content.replace("/sys/bus/platform/drivers/", "./drivers/")
         content = content.replace("/sys/class/misc/", "./misc/")
         content = content.replace("/proc/interrupts", "./interrupts")
@@ -67,9 +71,24 @@ check {name} true
         fixture(name, (source / "checks" / name).read_text())
     for name in ("dev", "camisp", "flash"):
         (work / name).mkdir()
-    (work / "camisp/mediatek,camsv-only").touch()
+    (work / "camisp/mediatek,ccd").touch()
+    (work / "remoteproc_scp").write_text("fixture")
+    (work / "dev/mtk_ccd").symlink_to("/dev/null")
+    (work / "dev/dma_heap").mkdir()
+    (work / "dev/dma_heap/mtk_mm").symlink_to("/dev/null")
+    for lib in ("libcamera/lib/libcamera.so.0.7", "libcamera/lib/libcamera-base.so.0.7",
+                "spa-0.2/libcamera/libspa-libcamera.so"):
+        path = work / "glue" / lib
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture")
+    shutil.copytree(ROOT / "src/rubens-camera/glue/run", work / "run")
+    for conf in (work / "run/systemd/user").glob("*/70-rubens-camera.conf"):
+        conf.write_text(conf.read_text().replace("/mnt/sysmod/glue", "./glue"))
     nodes = {"video17": "mtk-cam camsv-2 main-stream", "video3": "mtk-vcp-dec",
-             "video25": "mtk-vcodec-enc"}
+             "video25": "mtk-vcodec-enc", "v4l-subdev7": "dw9768 8-000c"}
+    for i, output in enumerate(("yuvo-1", "sv-imgo-1", "meta-input", "partial-meta-0",
+                                "partial-meta-1", "partial-meta-2")):
+        nodes[f"video{30 + i}"] = f"mtk-cam raw-0 {output}"
     for i in range(4):
         nodes[f"v4l-subdev{19 - i}"] = f"sensor{i}"
     for node, label in nodes.items():
@@ -77,25 +96,34 @@ check {name} true
         directory.mkdir(parents=True)
         (directory / "name").write_text(label + "\n")
         (work / "dev" / node).symlink_to("/dev/null")
+        if label.startswith("sensor"):
+            (directory / "device").mkdir()
+            (directory / "device/rubens_awb").write_text("1 2 3 4 5 6 7 8\n")
+    data = work / "nodes/v4l-subdev19/device/rubens_focus"
+    data.write_text("10 653 1000 361\n")
     for index, name in [(0, "remoteproc_ccd"), (7, "mt6895-vcp")]:
         directory = work / "processors" / f"remoteproc{index}"
         directory.mkdir(parents=True)
         (directory / "name").write_text(name + "\n")
         (directory / "state").write_text("offline\n")
     assert "2/2 sections passed" in run("camera", "video")
+    (work / "camisp/mediatek,camsv-only").touch()
+    (work / "camisp/mediatek,ccd").unlink()
+    output = run("camera", status=1)
+    assert "FAIL  Full ISP graph" in output and "FAIL  ISP CCD link" in output
+    (work / "camisp/mediatek,camsv-only").unlink()
+    (work / "camisp/mediatek,ccd").touch()
     (work / "processors/remoteproc7/state").write_text("crashed\n")
     (work / "nodes/v4l-subdev16/name").write_text("sensor0\n")
     output = run("camera", "video", status=1)
     assert "FAIL  Camera sensor3" in output and "FAIL  VCP remoteproc" in output
-    print("PASS direct RAW graph, distinct sensors and VCP lookup by name")
+    print("PASS full ISP graph, rejection of direct RAW, distinct sensors and VCP lookup by name")
 
     # Exercise the real focus check with valid, marginal and corrupt records.
     (work / "nodes/v4l-subdev16/name").write_text("sensor3\n")
     camera = (checks / "camera.sh").read_text()
     focus = camera[camera.index("focus_calibration()"):camera.index("for sensor_id in")]
     (checks / "focus.sh").write_text(focus + "check focus focus_calibration\n")
-    data = work / "nodes/v4l-subdev19/device/rubens_focus"
-    data.parent.mkdir()
     for record, status in [("10 653 1000 361", 0), ("3 393 1000 361", 0),
                            ("2 653 1000 361", 1), ("10 392 1000 361", 1),
                            ("10 1024 1000 361", 1), ("10 653 10 361", 1),
@@ -119,7 +147,6 @@ check {name} true
     (misc / "device").symlink_to(apu / "190e1000.apu")
     (misc / "dev").write_text("1:3\n")  # /dev/null on Linux
     (work / "dev/apusys").symlink_to("/dev/null")
-    (work / "dev/dma_heap").mkdir()
     (work / "dev/dma_heap/system").symlink_to("/dev/null")
     vendor = work / "vendor/lib64"
     vendor.mkdir(parents=True)

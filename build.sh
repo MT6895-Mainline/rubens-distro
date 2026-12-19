@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|libcamera|libcamera-npu|libspa-libcamera|npu-mt6895|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean}'
+    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|libcamera|libspa-libcamera|npu-mt6895|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean}'
     echo 'The bionic target reads the Android 14 factory super.img from RUBENS_STOCK_SUPER.'
     echo 'Set KERNEL_SRC to build a Linux worktree. Use a separate SCRATCH for each worktree.'
     echo 'Rootfs builds use /tmp by default. --no-tmp retains the trees under SCRATCH/rootfs.'
@@ -13,7 +13,7 @@ for arg in "$@"; do
         --tmp) use_tmp=1 ;;
         --no-tmp) use_tmp=0 ;;
         --help|-h|help) usage; exit 0 ;;
-        bionic|initrd|boot|linux|libcamera|libcamera-npu|libspa-libcamera|npu-mt6895|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean)
+        bionic|initrd|boot|linux|libcamera|libspa-libcamera|npu-mt6895|kernel|sysmod|rootfs-gnome|rootfs-server|all|clean)
             [[ -z $target ]] || { usage >&2; exit 2; }
             target=$arg ;;
         *) usage >&2; exit 2 ;;
@@ -95,29 +95,6 @@ cmd_linux() {
     fi
     make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 -j"$(nproc)" Image dtbs modules
 }
-# Both camera projects target the same ARM64 ABI.
-cmd_camera_component() (
-    local component=$1 sdk=$SCRATCH/libcamera
-    local cross=()
-    if [[ -n ${LIBCAMERA_CROSS_FILE:-} ]]; then
-        cross=(--cross-file "$LIBCAMERA_CROSS_FILE")
-    elif [[ $(uname -m) != aarch64 ]]; then
-        if [[ ! -f $sdk/clang-arm64.ini ]]; then
-            sdk=$DISTRO/../sirius-distro/workspace/build/libcamera
-        fi
-        [[ -f $sdk/clang-arm64.ini ]] || { echo 'Set LIBCAMERA_CROSS_FILE to an arm64 Meson cross file.' >&2; exit 1; }
-        cross=(--cross-file "$sdk/clang-arm64.ini")
-        if [[ -x $sdk/venv/bin/meson ]]; then export PATH="$sdk/venv/bin:$PATH"; fi
-    fi
-    case $component in
-        libcamera) bash scripts/build-libcamera.sh "${cross[@]}" ;;
-        libspa-libcamera)
-            if [[ -z ${LIBCAMERA_SDK:-} && ! -f $SCRATCH/libcamera/sdk/lib/libcamera.so ]]; then
-                bash scripts/build-libcamera.sh "${cross[@]}"
-            fi
-            bash src/libspa-libcamera/build.sh "${cross[@]}" ;;
-    esac
-)
 cmd_kernel() {
     cmd_linux
     python3 "$DISTRO/scripts/ensure-vaapi-cc.py"
@@ -179,18 +156,9 @@ case $target in
     initrd) cmd_initrd ;;
     boot) cmd_boot ;;
     linux) cmd_linux ;;
-    libcamera|libspa-libcamera) cmd_camera_component "$target" ;;
-    libcamera-npu)
-        # Keep the alias building both libcamera and the unified NPU runtime.
-        cmd_camera_component libcamera
-        RUBENS_REQUIRE_NPU=1 bash scripts/build-npu-mt6895.sh ;;
+    libcamera|libspa-libcamera) bash scripts/build-libcamera.sh "$target" ;;
     npu-mt6895)
         RUBENS_REQUIRE_NPU=1 bash scripts/build-npu-mt6895.sh ;;
-    kernel-isp)
-        export RUBENS_FULL_ISP=1 OUT=${OUT:-$OUT_DIR/kernel-rubens-isp.img}
-        cmd_camera_component libcamera
-        LIBCAMERA_SDK="$SCRATCH/libcamera/sdk" cmd_camera_component libspa-libcamera
-        cmd_kernel ;;
     kernel|sysmod) cmd_kernel ;;
     rootfs-gnome|rootfs-server) cmd_rootfs "${target#rootfs-}" ;;
     all) cmd_initrd; cmd_boot; cmd_kernel; cmd_rootfs gnome; cmd_rootfs server ;;

@@ -172,8 +172,11 @@ def run_tests(args, ccd):
     for node in graph:
         props = node.get("info", {}).get("props", {})
         path = props.get("api.libcamera.path", "")
+        # Test the four live cameras separately from the slower photo source.
         if props.get("media.class") == "Video/Source" and path.startswith("rubens:"):
-            cameras[int(path.split(":")[1])] = node
+            sensor = path.removeprefix("rubens:")
+            if sensor.isdecimal():
+                cameras[int(sensor)] = node
     if args.reopen:
         pid = subprocess.check_output(["systemctl", "--user", "show", "-p", "MainPID",
                                        "--value", "pipewire.service"], text=True).strip()

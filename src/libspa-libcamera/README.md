@@ -4,7 +4,9 @@ This directory builds PipeWire's `libspa-libcamera.so` for the Rubens image. It 
 
 ## Build
 
-Run `./build.sh libspa-libcamera` from the distro root. The first run prepares the Rubens libcamera SDK when it is missing. To use an existing SDK, set `LIBCAMERA_SDK` to a directory containing `include/libcamera`, `lib/libcamera.so` and `lib/libcamera-base.so`. After changing the libcamera API, refresh the local SDK with `./build.sh libcamera` or build both projects with `./build.sh kernel-isp`.
+Run `./build.sh libspa-libcamera` from the distro root. The first run prepares the Rubens libcamera SDK when it is missing. To use an existing SDK, set `LIBCAMERA_SDK` to a directory containing `include/libcamera`, `lib/libcamera.so` and `lib/libcamera-base.so`. After changing the libcamera API, refresh the local SDK with `./build.sh libcamera`.
+
+When packaging sysmod, the camera build always uses its own temporary libcamera SDK. The `LIBCAMERA_SDK` override only applies to standalone plugin builds.
 
 The script downloads the Debian [PipeWire 1.4.2 source archive](https://deb.debian.org/debian/pool/main/p/pipewire/pipewire_1.4.2.orig.tar.bz2) from the configured mirror. It caches the SPA headers, plugin sources and license under `workspace/build/libspa-libcamera/`. For offline builds, point `PIPEWIRE_SRC` at an extracted PipeWire 1.4.2 tree. Each build patches a temporary copy and leaves the original sources intact.
 

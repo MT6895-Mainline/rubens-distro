@@ -14,7 +14,7 @@ sudo cat /sys/kernel/debug/mt6895-apu-vlm-bytes                     # 空闲应�
 
 ```text
 Debian 应用（glibc，video 组，免 sudo）
-  └─ libnpu-mt6895 / npu-cli / libcamera
+  └─ libnpu-mt6895 / npu-cli
        │  SOCK_SEQPACKET + SCM_RIGHTS (DMA-BUF fd)
        ▼  /run/npu-mt6895/npu.sock  (root:video 0660, systemd socket 激活)
 npud（bionic，root / CAP_SYS_RAWIO，独占 /dev/apusys，空闲 30s 自退出）
@@ -52,7 +52,7 @@ npud（bionic，root / CAP_SYS_RAWIO，独占 /dev/apusys，空闲 30s 自退出
 
 ```sh
 ./build.sh npu-mt6895    # 产物 → build/npu-mt6895/（需 Android NDK + vaapi-cc）
-./build.sh kernel-isp    # 或 ./build.sh kernel，自动将 NPU 运行时与 socket 单元打入 cust
+./build.sh kernel        # 自动将 NPU 运行时与 socket 单元打入 cust
 ```
 
 打包后位于 sysmod：
@@ -101,7 +101,7 @@ ncc-tflite model.tflite -o model.dla --arch=mdla3.0
 
 ```sh
 ./build.sh initrd
-./build.sh kernel-isp    # 含完整相机 ISP 与 npu-mt6895；纯 NPU 可用 ./build.sh kernel
+./build.sh kernel        # 打包完整相机 ISP 和 npu-mt6895
 sudo rubens-kernel-update.py -f <镜像路径>
 ```
 
