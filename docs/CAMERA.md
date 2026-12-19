@@ -10,6 +10,7 @@ In-process CCD composer and libcamera pipeline (`src/libcamera/src/libcamera/pip
 | Front (IMX596) preview | Working | 2592×1952 → 1600×1200 NV12, ~30 fps, rotate-270 |
 | Macro (GC02M1) preview | Working | 1600×1200 → 1600×1200 NV12, ~30 fps, rotate-90 |
 | Ultra Wide (S5K4H7) preview | Working | 3264×2448 → 1604×1200 NV12, ~30 fps, rotate-90 |
+| Vulkan preview denoising | GPU tested | Adaptive spatial and temporal filtering of NV12 after metering |
 | Per-frame `ScalerCrop` | Working | Sensor-coordinate crop |
 | Exposure (AE / manual) | Working | AE capped at 10/20/30 ms (30 fps); manual `ExposureTime` up to 100 ms (auto-stretches `VBLANK`) |
 | White balance (AWB / manual) | Working | Per-sensor `ISP_param.db` `ct2` baseline + EEPROM `rubens_awb` prior + residual metering |
@@ -59,6 +60,16 @@ sudo rubens-kernel-update.py -f kernel-rubens-isp.img
 Set `LIBCAMERA_CROSS_FILE` for cross builds (auto-reuses `workspace/build/libcamera/clang-arm64.ini` if present) and `PIPEWIRE_SRC` to avoid downloading PipeWire 1.4.2. Build dependencies: Meson, Ninja, pkg-config, Python (`jinja2`, `pyyaml`, `ply`), `curl`, `tar`, `bzip2`, and target dev headers for `libevent`, `libudev`, `libyaml`, `openssl`.
 
 ## Tools
+
+### Preview denoising
+
+The build compiles the Rubens compute shaders with a host GLSL compiler such as the Android NDK's `glslc`. Set `GLSLC` to its executable path if needed. The process hosting libcamera reads `RUBENS_VULKAN_NR` on first use. Mode `1` adapts to analogue gain by default, `0` disables filtering, and `2` forces maximum strength.
+
+One Vulkan dispatch processes both planes. Each workgroup handles a 32×32 luma tile and the corresponding 16×16 chroma samples. Stable tiles use five taps. Other tiles use 3×3 luma and 5×5 chroma bilateral filters. Every fourth row and column contributes to the tile's noise estimate and motion vote. Two motion votes can switch a fully stable tile back to bilateral filtering. Individual pixels still adjust how much history they use on every frame.
+
+The CPU reuses the metering map to sample 96 luma means over 4×4 patches. When changes are widespread it searches for a global translation in four-pixel steps, then refines to whole pixels within a maximum displacement of 14 pixels per axis. A weak match uses zero displacement. The shader discards history on newly exposed borders. Crop changes and large exposure, gain or white-balance changes reset the entire frame.
+
+The `rubens-denoise` test in libcamera test builds runs synthetic NV12 frames on the phone without opening a sensor. It exercises the filter switch, motion, history reset, recovery of fine texture after noise and padded buffers.
 
 ### Focus during live preview (`rubens-focus`)
 
