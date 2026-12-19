@@ -238,7 +238,8 @@ def stage_camera(glue, work):
 def stage_npu_mt6895(glue, scratch, out_dir):
     """System-level Neuron Runtime V2 daemon, client library and socket unit."""
     npu = out_dir / "npu-mt6895"
-    if not (npu / "npud").is_file():
+    headers = ("npu_mt6895.h", "npu_types.h")
+    if not all((npu / name).is_file() for name in ("npud", *headers)):
         env = {**os.environ, "SCRATCH": str(scratch), "OUT_DIR": str(out_dir)}
         run("bash", DISTRO / "scripts/build-npu-mt6895.sh", env=env)
     if not (npu / "npud").is_file():
@@ -253,7 +254,8 @@ def stage_npu_mt6895(glue, scratch, out_dir):
     if link.exists() or link.is_symlink():
         link.unlink()
     link.symlink_to("libnpu-mt6895.so.1")
-    for hdr in ("npu_mt6895.h", "npu_proto.h"):
+    (glue / "include/npu_proto.h").unlink(missing_ok=True)
+    for hdr in headers:
         install(npu / hdr, glue / "include" / hdr)
     for suffix in ("socket", "service"):
         name = f"npu-mt6895.{suffix}"

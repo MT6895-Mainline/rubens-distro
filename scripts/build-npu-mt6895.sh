@@ -33,5 +33,6 @@ mkdir -p "$work" "$out"
 make -C src/npu-mt6895 BUILD_DIR="$(realpath -m "$work")" HOST_CC="$host_cc" ANDROID_NDK_HOME="$ndk" all
 install -m755 "$work/npud" "$work/libapuwareutils_v2.mtk.so" src/npu-mt6895/daemon/run-npud "$work/npu-cli" "$work/test-npu" "$out/"
 install -m644 "$work/libnpu-mt6895.so" "$work/libnpu-mt6895.a" \
-    src/npu-mt6895/include/npu_mt6895.h src/npu-mt6895/include/npu_proto.h "$out/"
+    src/npu-mt6895/include/npu_mt6895.h src/npu-mt6895/include/npu_types.h "$out/"
+rm -f -- "$out/npu_proto.h"
 echo "npu-mt6895 built in $out"
