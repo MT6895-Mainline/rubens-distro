@@ -11,6 +11,7 @@ In-process CCD composer and libcamera pipeline (`src/libcamera/src/libcamera/pip
 | Macro (GC02M1) preview | Working | 1600×1200 → 1600×1200 NV12, ~30 fps, rotate-90 |
 | Ultra Wide (S5K4H7) preview | Working | 3264×2448 → 1604×1200 NV12, ~30 fps, rotate-90 |
 | Vulkan preview denoising | GPU tested | Adaptive spatial and temporal filtering of NV12 after metering |
+| NPU preview denoising | Opt-in, tested | MDLA spatial filter and CPU temporal fusion with Vulkan fallback |
 | Per-frame `ScalerCrop` | Working | Sensor-coordinate crop |
 | Exposure (AE / manual) | Working | AE capped at 10/20/30 ms (30 fps); manual `ExposureTime` up to 100 ms (auto-stretches `VBLANK`) |
 | White balance (AWB / manual) | Working | Per-sensor `ISP_param.db` `ct2` baseline + EEPROM `rubens_awb` prior + residual metering |
@@ -47,6 +48,7 @@ Only one ISP session can run at a time. Close other camera clients before switch
 | Command | Result |
 | --- | --- |
 | `./build.sh libcamera` | ARM64 `libcamera.so.0.7.2`, `libcamera-base.so.0.7.2`, `cam` → `build/libcamera/` |
+| `./build.sh libcamera-npu` | Builds `libcamera` and the unified `npu-mt6895` runtime (`build/npu-mt6895/`) |
 | `./build.sh libspa-libcamera` | PipeWire 1.4.2 SPA plugin → `build/libspa-libcamera/` |
 | `./build.sh kernel-isp` | Full ISP image → `build/kernel-rubens-isp.img` (`.tar.xz`) |
 | `OUT="$PWD/build/kernel-rubens-camsv.img" ./build.sh kernel` | Direct-RAW10 rollback image (CAMSV graph) |
@@ -63,13 +65,60 @@ Set `LIBCAMERA_CROSS_FILE` for cross builds (auto-reuses `workspace/build/libcam
 
 ### Preview denoising
 
-The build compiles the Rubens compute shaders with a host GLSL compiler such as the Android NDK's `glslc`. Set `GLSLC` to its executable path if needed. The process hosting libcamera reads `RUBENS_VULKAN_NR` on first use. Mode `1` adapts to analogue gain by default, `0` disables filtering, and `2` forces maximum strength.
+The same libcamera library supports Vulkan, NPU and unfiltered preview. The process hosting libcamera reads `RUBENS_NR_BACKEND` each time a stream starts.
 
-One Vulkan dispatch processes both planes. Each workgroup handles a 32×32 luma tile and the corresponding 16×16 chroma samples. Stable tiles use five taps. Other tiles use 3×3 luma and 5×5 chroma bilateral filters. Every fourth row and column contributes to the tile's noise estimate and motion vote. Two motion votes can switch a fully stable tile back to bilateral filtering. Individual pixels still adjust how much history they use on every frame.
+| Value | Behaviour |
+| --- | --- |
+| `vulkan` or unset | Use the Mali GPU for spatial and temporal filtering. This is the default. |
+| `npu` | Use the MDLA spatial reference with CPU temporal fusion. Fall back to Vulkan for the rest of the stream if the worker is missing or fails. |
+| `off` | Skip preview denoising. Metering, autofocus and ISP controls still run. |
+
+For Snapshot and other PipeWire clients, close camera apps and run these commands as the desktop user. Restarting PipeWire briefly interrupts audio and video. Change `npu` to `vulkan` or `off` to switch again.
+
+```sh
+systemctl --user set-environment RUBENS_NR_BACKEND=npu
+systemctl --user restart pipewire.service wireplumber.service
+```
+
+Reopen the camera. Check which backend started with `journalctl --user -u pipewire.service -b -g 'denoise|3DNR'`. To restore the default, run `systemctl --user unset-environment RUBENS_NR_BACKEND` and restart the two services. Setting the variable only on the Snapshot command does not change an existing PipeWire process. For a native test, set it directly on the camera process with the exclusive CCD device free.
+
+```sh
+RUBENS_NR_BACKEND=npu LD_LIBRARY_PATH=/mnt/sysmod/glue/libcamera/lib \
+    cam -c rubens:0 -s role=viewfinder,pixelformat=NV12 --strict-formats --capture=120
+```
+
+#### NPU backend (`npu-mt6895`)
+
+Preview denoising shares the unified [`npu-mt6895`](NPU.md) daemon over `/run/npu-mt6895/npu.sock` (built-in stream model `rubens-preview-nr`, socket group `video`, launched on demand by `rubens-bionic-run` with zero-copy bind mounts and 30 s idle exit). Override the socket path with `RUBENS_NPU_SOCKET`.
+
+The daemon compiles a fixed 3×3 binomial filter for `mtk-mdla` via the stock Neuron Adapter API and binds two persistent 3,001,856-byte DMA-BUFs per stream (single tensor `1×1804×416×4`, four packed lanes). The CPU runs global motion estimation and temporal fusion across four NEON threads preferring CPUs 4–7; frames arriving during initial power-up pass through raw. Camera DMA-BUFs never leave libcamera.
+
+Supports 1600×1200 and 1604×1200 preview. Verify the daemon with `test-npu /run/npu-mt6895/npu.sock camera-sample` and look for `NPU denoising active on mtk-mdla` during capture. The libcamera test target `test/rubens-npu` (Meson `-Dtest=true`) covers backend selection, Vulkan fallback, both widths, padding, history reset, short buffers, contrast and noise suppression without opening a sensor.
+
+#### Vulkan
+
+The build compiles the Rubens compute shaders with a host GLSL compiler such as the Android NDK's `glslc`. Set `GLSLC` to its executable path if needed. The existing `RUBENS_VULKAN_NR` switch still controls Vulkan strength, including fallback. Mode `1` adapts to analogue gain by default, `0` disables filtering, and `2` forces maximum strength.
+
+One Vulkan dispatch processes both planes. Each workgroup handles a 32×32 luma tile and the corresponding 16×16 chroma samples. Stable tiles use five taps. Other tiles use 3×3 luma and 5×5 chroma bilateral filters. Every fourth row and column contributes to the tile's noise estimate and motion vote. Two consecutive frames with enough motion votes can switch a fully stable tile back to bilateral filtering. Individual pixels still adjust how much history they use on every frame.
 
 The CPU reuses the metering map to sample 96 luma means over 4×4 patches. When changes are widespread it searches for a global translation in four-pixel steps, then refines to whole pixels within a maximum displacement of 14 pixels per axis. A weak match uses zero displacement. The shader discards history on newly exposed borders. Crop changes and large exposure, gain or white-balance changes reset the entire frame.
 
 The `rubens-denoise` test in libcamera test builds runs synthetic NV12 frames on the phone without opening a sensor. It exercises the filter switch, motion, history reset, recovery of fine texture after noise and padded buffers.
+
+#### K50 measurements on 2026-12-19
+
+On kernel `7.3.6-g0232485b3123`, native `cam` returned 120 consecutive frames per camera at 29.97–30.01 fps. Stopping the worker during capture switched to Vulkan and completed all 90 requests. The longest interval during that transition was 147 ms. The APUSYS backing allocation reached 180 MiB during inference and returned to zero after idle.
+
+The table shows denoising call times in ms at 30 fps with 1604×1200 synthetic NV12 input and 8× gain. Each row uses 120 samples after 24 warm-up frames. The MDLA column includes waiting for the previous reference, CPU processing, and submission of the next job. Work that overlaps the next capture is outside this timing.
+
+| Input | MDLA + NEON median / p95 | Vulkan median / p95 |
+| --- | --- | --- |
+| Static noisy field | 4.23 / 4.60 | 8.48 / 9.11 |
+| Moving stripes over a quarter of the frame | 4.48 / 5.01 | 9.77 / 10.38 |
+| Moving stripes across the frame | 4.40 / 4.72 | 9.52 / 10.34 |
+| Panning texture | 4.39 / 4.71 | 9.51 / 10.21 |
+
+For two 150-frame main camera runs per backend, `cam` plus worker CPU time averaged about 52% of one core with MDLA and 28% with Vulkan. Power consumption was not measured. On synthetic textures with known ground truth, luma RMSE at noise σ=16 was 5.08 with MDLA and 7.10 with Vulkan. At σ=8 it was 3.35 and 2.83 respectively. Vulkan also retained fine checkerboard texture better. Low-contrast motion can leave a short trail with the hybrid filter.
 
 ### Focus during live preview (`rubens-focus`)
 

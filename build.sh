@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|libcamera|libspa-libcamera|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean}'
+    echo 'Usage: ./build.sh [--tmp|--no-tmp] {bionic|initrd|boot|linux|libcamera|libcamera-npu|libspa-libcamera|npu-mt6895|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean}'
     echo 'The bionic target reads the Android 14 factory super.img from RUBENS_STOCK_SUPER.'
     echo 'Set KERNEL_SRC to build a Linux worktree. Use a separate SCRATCH for each worktree.'
     echo 'Rootfs builds use /tmp by default. --no-tmp retains the trees under SCRATCH/rootfs.'
@@ -13,7 +13,7 @@ for arg in "$@"; do
         --tmp) use_tmp=1 ;;
         --no-tmp) use_tmp=0 ;;
         --help|-h|help) usage; exit 0 ;;
-        bionic|initrd|boot|linux|libcamera|libspa-libcamera|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean)
+        bionic|initrd|boot|linux|libcamera|libcamera-npu|libspa-libcamera|npu-mt6895|kernel|sysmod|kernel-isp|rootfs-gnome|rootfs-server|all|clean)
             [[ -z $target ]] || { usage >&2; exit 2; }
             target=$arg ;;
         *) usage >&2; exit 2 ;;
@@ -180,6 +180,12 @@ case $target in
     boot) cmd_boot ;;
     linux) cmd_linux ;;
     libcamera|libspa-libcamera) cmd_camera_component "$target" ;;
+    libcamera-npu)
+        # Keep the alias building both libcamera and the unified NPU runtime.
+        cmd_camera_component libcamera
+        RUBENS_REQUIRE_NPU=1 bash scripts/build-npu-mt6895.sh ;;
+    npu-mt6895)
+        RUBENS_REQUIRE_NPU=1 bash scripts/build-npu-mt6895.sh ;;
     kernel-isp)
         export RUBENS_FULL_ISP=1 OUT=${OUT:-$OUT_DIR/kernel-rubens-isp.img}
         cmd_camera_component libcamera

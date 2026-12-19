@@ -213,6 +213,34 @@ def stage_isp(stage, out_dir):
     (stage / "lib/firmware/remoteproc_scp").write_text("Rubens userspace CCD transport\n")
 
 
+def stage_npu_mt6895(glue, scratch, out_dir):
+    """System-level Neuron Runtime V2 daemon, client library and socket unit."""
+    npu = out_dir / "npu-mt6895"
+    if not (npu / "npud").is_file():
+        env = {**os.environ, "SCRATCH": str(scratch), "OUT_DIR": str(out_dir)}
+        run("bash", DISTRO / "scripts/build-npu-mt6895.sh", env=env)
+    if not (npu / "npud").is_file():
+        return
+    libexec = glue / "libexec/npu-mt6895"
+    libexec.mkdir(parents=True, exist_ok=True)
+    for name in ("npud", "libapuwareutils_v2.mtk.so", "run-npud", "npu-cli", "test-npu"):
+        shutil.copy2(npu / name, libexec / name)
+        (libexec / name).chmod(0o755)
+    install(npu / "libnpu-mt6895.so", glue / "lib/libnpu-mt6895.so.1")
+    link = glue / "lib/libnpu-mt6895.so"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to("libnpu-mt6895.so.1")
+    for hdr in ("npu_mt6895.h", "npu_proto.h"):
+        install(npu / hdr, glue / "include" / hdr)
+    install(npu / "models.conf.example", glue / "npu-mt6895/models.conf")
+    for suffix in ("socket", "service"):
+        name = f"npu-mt6895.{suffix}"
+        install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)
+    with (glue / "units.enable").open("a") as units:
+        units.write("npu-mt6895.socket sockets.target\n")
+
+
 def stage_boot(stage, kernel, initrd, version):
     boot = stage / "boot"
     image = kernel / "arch/arm64/boot/Image"
@@ -312,6 +340,7 @@ def main():
             stage_isp(stage, out_dir)
         stage_teed(glue, work)
         stage_libfprint(glue, work)
+        stage_npu_mt6895(glue, scratch, out_dir)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):
             keyfile.chmod(0o600)
         runtime = scratch / "rubens-bionic.tar.xz"

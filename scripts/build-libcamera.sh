@@ -7,7 +7,9 @@ mkdir -p "$work"
 
 # Locate a GLSL->SPIR-V compiler for the Rubens Vulkan 3DNR shaders.
 if [[ -z ${GLSLC:-} ]]; then
-    if command -v glslc >/dev/null 2>&1; then
+    if [[ -n ${ANDROID_NDK_HOME:-} && -x $ANDROID_NDK_HOME/shader-tools/linux-x86_64/glslc ]]; then
+        GLSLC=$ANDROID_NDK_HOME/shader-tools/linux-x86_64/glslc
+    elif command -v glslc >/dev/null 2>&1; then
         GLSLC=$(command -v glslc)
     elif command -v glslangValidator >/dev/null 2>&1; then
         GLSLC=$(command -v glslangValidator)

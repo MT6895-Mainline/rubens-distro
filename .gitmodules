@@ -23,3 +23,7 @@
 	path = src/libcamera
 	url = https://github.com/MT6895-Mainline/libcamera.git
 	branch = master
+[submodule "npu-mt6895"]
+	path = src/npu-mt6895
+	url = https://github.com/MT6895-Mainline/npu-mt6895.git
+	branch = master

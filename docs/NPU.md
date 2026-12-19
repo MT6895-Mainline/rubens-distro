@@ -1,73 +1,115 @@
-# Redmi K50 的 NPU（MT6895 APUSYS）
+# Redmi K50 NPU（MT6895 APUSYS）
 
-Redmi K50（`rubens`）的[天玑 8100](https://www.mediatek.com/zh-cn/products/smartphones/mediatek-dimensity-8100) 集成了第五代 NPU 580。当前 Linux 驱动已在真机上验证两个 MDLA 核心的卷积计算、原厂 Neuron 模型推理和空闲内存回收。固件还报告了一个 MVPU 核心，尚未验证它的计算功能。
+Redmi K50（`rubens` / 天玑 8100）集成第五代 NPU 580：MDLA×2、MVPU×1。Linux 驱动（`mtk-apusys.ko`）和统一系统级运行时（`npu-mt6895`）已打通双核 MDLA 卷积、`.dla` 推理、相机降噪流、MVPU 常规 OpenCL 1.2 计算以及空闲内存回收。
 
-| 想确认什么 | 在手机上运行 | 是否唤醒 NPU |
-| --- | --- | --- |
-| 驱动、设备节点和原厂库是否就绪 | `sudo rubens-test npu` | 否 |
-| 180 MiB 工作内存是否已释放 | `sudo cat /sys/kernel/debug/mt6895-apu-vlm-bytes` | 否 |
-| 调度、DMA-BUF 和空闲回收是否正常 | [编译自测程序](#linux-selftest)后运行 `sudo ~/apusys --idle` | 是 |
-| MDLA 计算结果是否正确 | [运行原厂卷积测试](#mdla-test) | 是 |
-
-## 在手机上做只读自检
+## 快速自检
 
 ```sh
-rubens-test --list
-sudo rubens-test npu
-cat /sys/bus/platform/devices/1901[05]000.iommu/power/runtime_status
-sudo cat /sys/kernel/debug/mt6895-apu-vlm-bytes
+sudo rubens-test npu                                                # 只读检查（不唤醒 NPU）
+cat /sys/bus/platform/devices/1901[05]000.iommu/power/runtime_status # 空闲应为 suspended
+sudo cat /sys/kernel/debug/mt6895-apu-vlm-bytes                     # 空闲应为 0
 ```
 
-[`npu` 自检分区](../glue/tools/checks/npu.sh)核对 `/dev/apusys` 的设备号和驱动绑定、代码与数据两个 IOMMU、系统 DMA 堆、邮箱中断、看门狗中断，以及原厂 `libapu_mdw.so` 和 `libneuron_runtime.5.so`。完整自检也包含这一分区。它不会打开设备或提交任务，因此即使全部通过，仍需单独验证计算结果。
+## 架构
 
-空闲稳定后，两个 IOMMU 应分别显示 `suspended`，工作内存应显示 `0`。正在计算时显示 `active` 属于正常状态。计数器需要挂载 debugfs，读取时需要 root 权限。若 `--list` 没有列出 `npu`，请检查当前 sysmod 是否包含新版自检脚本。
+```text
+Debian 应用（glibc，video 组，免 sudo）
+  └─ libnpu-mt6895 / npu-cli / libcamera
+       │  SOCK_SEQPACKET + SCM_RIGHTS (DMA-BUF fd)
+       ▼  /run/npu-mt6895/npu.sock  (root:video 0660, systemd socket 激活)
+npud（bionic，root / CAP_SYS_RAWIO，独占 /dev/apusys，空闲 30s 自退出）
+  ├─ .dla 后端：libneuron_runtime.5.so（buffer=NULL, fd>=0 零拷贝直传）
+  ├─ .tflite 后端：libtflite_mtk.so（ANeuroPilotTFLite 直跑 Neuron/MDLA，免 ncc-tflite）
+  ├─ 相机流后端：libneuron_adapter_mgvi.so（内置 rubens-preview-nr，持久缓冲 + boost=100）
+  └─ MVPU 后端：libmvpu_runtime.so（懒加载 OpenCL 1.2，非安全路径）
+       │  由 glue/scripts/rubens-bionic-run 按需拉起
+       ▼  私有名空间 + 只读 mount --bind（零拷贝引用 stock system/vendor）
+/dev/apusys（mtk-apusys.ko）→ APU 固件 → MDLA×2 / MVPU×1
+```
 
-## 硬件与驱动如何协作
+- **权限**：`mdw_open()` / `mdw_ioctl()` 强制要求 `CAP_SYS_RAWIO` 且接收原始命令缓冲区，因此 `/dev/apusys` 保持 `0600 root:root`；普通应用通过 `video` 组 socket 访问，无需 `sudo`，也不加载 Android `.so`。
+- **零拷贝 bionic 环境**：[`rubens-bionic-run`](../glue/scripts/rubens-bionic-run)（见 [BIONIC.md](BIONIC.md)）与 NPU 解耦，可供任意安卓库复用。所有系统/原厂库均通过 `mount --bind -o ro` 挂载（仅在私有名空间内 `remount,bind,ro,exec` 以绕开宿主 `/run/rubens-vendor` 的 `noexec`），不往 tmpfs 拷贝 `.so`，进程退出即自动销毁命名空间。
+- **按需常驻**：无客户端时只有 `systemd` 监听 socket，内存占用为 0；连接建立时拉起 `npud`，所有客户端断开满 `--idle-timeout`（默认 30 s）后自动退出释放模型和挂载。
 
-引导程序 LK 在进入 Linux 之前加载并保护 APU 固件。应用通过 `/dev/apusys` 提交命令。[Linux 驱动](../kernel/linux/drivers/misc/mediatek/apusys/)将缓冲区映射到设备地址空间，通过邮箱通知 APU 控制处理器。固件调度计算核心，任务完成后通过中断通知 Linux。
+### 硬件与 180 MiB 工作内存
 
-| 组件 | 在 Rubens 上的作用 |
+| 组件 | 说明 |
 | --- | --- |
-| MDLA × 2 | 执行卷积等神经网络算子。两个独立客户端可以并发提交，固件决定任务在哪个核心运行。 |
-| MVPU × 1 | 面向视觉算法的可编程 DSP。当前驱动没有实现受保护的 MVPU 会话。 |
-| IOMMU 0 和 1 | `19010000.iommu` 服务于 32 位代码地址域，`19015000.iommu` 服务于 34 位数据地址域。 |
-| Reviser | 管理 15 个本地内存窗口，每个窗口需要 12 MiB 的 DRAM 后备空间。 |
+| MDLA × 2 | 神经网络卷积算子，固件调度双核并发 |
+| MVPU × 1 | 可编程视觉 DSP；常规 OpenCL 1.2 走非安全路径（未实现受保护会话） |
+| IOMMU 0 / 1 | `19010000.iommu`（32 位代码域）/ `19015000.iommu`（34 位数据域） |
+| Reviser | 15 × 12 MiB = 180 MiB DRAM 后备页（`mt6895-apu-vlm-bytes`） |
 
-驱动实现了 [APUSYS v2 用户接口](../kernel/linux/include/uapi/linux/mtk_apusys.h)的一个子集，包括设备发现、主存 DMA-BUF 分配和映射、命令提交。当前命令调用同步等待，成功时返回已完成的 `sync_file`。系统 SRAM 分配和可选的 `UTIL` 操作尚未实现。打开设备和提交命令需要 `CAP_SYS_RAWIO`，只使用可信程序、模型和命令缓冲区。
+- 开机/打开/查询/映射时 VLM 为 `0`；首次提交计算后分配 180 MiB。
+- 固件确认断电（冷启动首次约 30 s）且空闲满 1 s 后自动回收至 `0`。固件通信、日志和 MVPU 抢占缓冲另占约 1.7 MiB。
+- 驱动仅实现 [APUSYS v2 接口](../kernel/linux/include/uapi/linux/mtk_apusys.h) 子集（同步命令等待、主存 DMA-BUF），不含系统 SRAM 分配和 `UTIL` ioctl。
 
-### 自动休眠和 180 MiB 工作内存
+## 系统级运行时 `npu-mt6895`
 
-**应用可以一直持有文件描述符。** 固件按任务是否空闲决定何时断电，驱动根据断电确认和待处理请求决定何时释放物理页。手机保持亮屏也能完成这个过程。
+源码位于子模块 [`src/npu-mt6895/`](../src/npu-mt6895/)（`MT6895-Mainline/npu-mt6895`），提供统一 daemon、C 客户端库 `libnpu-mt6895`、`npu-cli`、`test-npu` 和 `systemd` 单元。
 
-| 阶段 | Reviser 实际占用 | 驱动行为 |
-| --- | --- | --- |
-| 开机、驱动绑定 | 0 | 预留设备虚拟地址，供固件跨休眠复用。 |
-| 首次打开、查询能力、映射用户缓冲区 | 0 | 首次打开会启动固件并查询设备。 |
-| 首次提交计算或回收后再次提交 | 188743680 字节（180 MiB） | 分配清零的内存页，映射到预留地址。 |
-| 固件确认断电且持续空闲约 1 秒 | 0 | 驱动解除映射并归还物理页。 |
+### 构建与 sysmod 路径
 
-这 1 秒从**固件确认断电**开始计算。真机首次启动 APU 后约 30 秒才进入深度休眠。后续任务可以自动唤醒设备，回收后的首个请求会多出重新分配内存的耗时。计数器只统计 Reviser 后备页，固件通信、日志和 MVPU 抢占缓冲区合计约 1.7 MiB，应用自身的 DMA-BUF 另计。
+```sh
+./build.sh npu-mt6895    # 产物 → build/npu-mt6895/（需 Android NDK + vaapi-cc）
+./build.sh kernel-isp    # 或 ./build.sh kernel，自动将 NPU 运行时与 socket 单元打入 cust
+```
 
-## 构建与安装
+打包后位于 sysmod：
 
-NPU 支持由 [Rubens 内核配置](../kernel/linux/arch/arm64/configs/rubens.config)和[专属设备树](../kernel/linux/arch/arm64/boot/dts/mediatek/mt6895-rubens-apusys.dtsi)启用。按[构建说明](BUILDING.md)准备环境，在仓库根目录构建。若需保留完整相机 ISP 功能，用 [`./build.sh kernel-isp`](CAMERA.md) 替换第二步。
+| 路径 | 用途 |
+| --- | --- |
+| `/mnt/sysmod/glue/scripts/rubens-bionic-run` | 通用零拷贝 bionic 启动器（供内部服务调用，不暴露到 `/usr/local/bin/`） |
+| `/mnt/sysmod/glue/libexec/npu-mt6895/` | `npud`、`libapuwareutils_v2.mtk.so`（垫片）、`run-npud`、`npu-cli`、`test-npu` |
+| `/mnt/sysmod/glue/lib/libnpu-mt6895.so{,.1}` | Debian ARM64 C 客户端库（头文件在 `glue/include/`） |
+| `/mnt/sysmod/glue/npu-mt6895/models.conf` | 可信模型清单（若存在 `/etc/npu-mt6895/models.conf` 则优先使用） |
+| `/mnt/sysmod/glue/units/npu-mt6895.{socket,service}` | 由生成器自动启用到 `sockets.target` |
+
+### 使用示例
+
+客户端无需 `sudo`（需在 `video` 组）：
+
+```sh
+npu-cli list
+npu-cli info camera-sample
+npu-cli run camera-sample --zeros            # 或传入原始无头二进制 input0.bin ...
+test-npu /run/npu-mt6895/npu.sock camera-sample
+```
+
+模型清单格式：`<model_id> <chroot内绝对路径>`。客户端只能按 ID 打开已登记模型，拒绝任意路径。
+
+`npu-mt6895` C API 见 [`npu_mt6895.h`](../src/npu-mt6895/include/npu_mt6895.h)：
+- `.dla` / `.tflite` 推理：`npu_connect` → `npu_open` → `npu_get_info` → `npu_alloc_dmabuf` → `npu_run` → `npu_close`（`.tflite` 自动按后缀路由，需在非 Android 环境挂载 `libapuwareutils_v2.mtk.so` 垫片且 `npud` 提供 `ro.build.version.sdk=31` 回退）
+- 低延迟持久流（如 `rubens-preview-nr`）：`npu_stream_open` → `npu_stream_run`（无每帧 `SCM_RIGHTS` / `mmap`）
+- MVPU OpenCL 1.2：`npu_cl_build` → `npu_cl_run`（`memfd` 传源码，DMA-BUF 传缓冲区参数，`npu_req` ABI 保持 104 字节不变）
+
+路径与后端开关：`npud` 支持 `--dma-heap`、`--runtime-lib`、`--tflite-lib`、`--adapter-lib`、`--mvpu-lib`、`--disable-mvpu`；`run-npud` 支持 `RUBENS_BIONIC_RUN`、`NPU_MODELS_CONF`、`NPU_VENDOR_LIBS`、`NPU_ENABLE_MVPU=0`，并自动挂载 `models.conf` 引用的 `/vendor/<dir>` 与宿主模型目录。
+
+### 编译自己的 `.dla`
+
+天玑 8100 使用 NeuroPilot 5（仓库不附带 `ncc-tflite`）：
+
+```sh
+ncc-tflite model.tflite -o model.dla --arch=mdla3.0
+```
+
+按模型约定的布局、dtype、scale 和 zero_point 准备原始输入张量；输出按相同参数反量化后与参考结果比对。
+
+## 内核构建与更新
+
+要求 `CONFIG_MTK_APUSYS_MT6895=m`、`CONFIG_MTK_IOMMU_MT6895=y`（见 [rubens.config](../kernel/linux/arch/arm64/configs/rubens.config) 与 [mt6895-rubens-apusys.dtsi](../kernel/linux/arch/arm64/boot/dts/mediatek/mt6895-rubens-apusys.dtsi)）。
 
 ```sh
 ./build.sh initrd
-./build.sh kernel
-grep -E '^CONFIG_MTK_(APUSYS_MT6895|IOMMU_MT6895)=' \
-    "${KERNEL_OUT:-${SCRATCH:-workspace/build}/linux-mt6895}/.config"
+./build.sh kernel-isp    # 含完整相机 ISP 与 npu-mt6895；纯 NPU 可用 ./build.sh kernel
+sudo rubens-kernel-update.py -f <镜像路径>
 ```
 
-预期配置为 `CONFIG_MTK_APUSYS_MT6895=m` 和 `CONFIG_MTK_IOMMU_MT6895=y`。构建脚本会沿用已有的 `.config`。如果旧配置缺少 NPU，可以在构建前设置 `export SCRATCH=$(mktemp -d /tmp/rubens-build.XXXXXXXX)` 并执行 `unset KERNEL_OUT INITRD`，让新构建目录使用最新配置。
+构建脚本会沿用旧 `.config`；如缺少 NPU 配置，用 `export SCRATCH=$(mktemp -d /tmp/rubens-build.XXXXXXXX) && unset KERNEL_OUT INITRD` 重建。
 
-将生成的普通镜像复制到手机，按[系统更新说明](../README.md#系统更新update)用 `sudo rubens-kernel-update.py -f <镜像路径>` 更新 `cust`。无需重刷根文件系统。系统将原厂 vendor 只读挂载到 `/run/rubens-vendor`，请保留匹配的原厂分区。
+## 专项测试
 
-<a id="linux-selftest"></a>
-
-## Linux 命令和内存回收测试
-
-仓库的[内核自测程序](../kernel/linux/tools/testing/selftests/mtk-apusys/apusys.c)可以独立运行。下面在 Linux 电脑上使用 sysmod 构建准备好的 Debian arm64 交叉编译器。通过 Wi-Fi 传输时，把 USB 网络地址换成手机的实际地址。
+### Linux 内核自测
 
 ```sh
 work=$(mktemp -d /tmp/rubens-apusys.XXXXXXXX)
@@ -76,81 +118,56 @@ cp kernel/linux/include/uapi/linux/mtk_apusys.h "$work/include/linux/"
 make -C kernel/linux/tools/testing/selftests/mtk-apusys \
     OUTPUT="$work" KHDR_INCLUDES="-I$work/include" \
     CC="${SCRATCH:-$PWD/workspace/build}/vaapi-cc"
-scp "$work/apusys" rubens@172.16.42.1:
+scp "$work/apusys" rubens@<手机IP>:
+# 手机上运行（--idle 前停止其他客户端并等 vlm=0）：
+sudo ~/apusys          # 7 项基础测试
+sudo ~/apusys --idle   # 12 项含空闲回收测试
 ```
 
-在手机上选择一种模式。扩展模式包含基础测试。执行前停止其他推理客户端，等待工作内存降到 0。
+### MDLA 卷积验证
 
-```sh
-sudo ~/apusys          # 基础测试，7 项
-sudo ~/apusys --idle   # 包含空闲回收测试，共 12 项
-```
-
-基础测试会提交固件调度器的样例任务，检查返回值和完成通知。扩展模式还会保持设备打开，等待工作内存回收，再通过同一描述符提交任务，最后关闭设备并再次检查回收。若看到 `SKIP`，请根据提示检查权限、debugfs 和其他客户端。
-
-<a id="mdla-test"></a>
-
-## MDLA 卷积验证
-
-要验证真实计算结果，使用内核自带的 [MDLA 启动程序](../kernel/linux/tools/testing/selftests/mtk-apusys/mdla-test.c)调用 K50 原厂 `libmdla_ut.so`。在 Linux x86-64 电脑上将 `ANDROID_NDK_HOME` 指向 NDK 安装目录，从仓库根目录编译。
-
-```sh
-work=$(mktemp -d /tmp/rubens-mdla.XXXXXXXX)
-"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang" -O2 \
-    kernel/linux/tools/testing/selftests/mtk-apusys/mdla-test.c \
-    -ldl -o "$work/mdla-test"
-scp "$work/mdla-test" rubens@172.16.42.1:
-```
-
-在手机上使用 `/mnt/sysmod/bionic` 的临时副本作为 `$runtime`，将程序放入 `vendor/bin/`。按[原厂测试库清单](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst)放入匹配的 `libmdla_ut.so`、`libapu_mdw.so` 和 `libdmabufheap.so`。在独立挂载命名空间中为该环境提供 `proc`、`/dev/apusys` 和 DMA 堆，再执行以下命令。
+用 NDK 编译 [`mdla-test.c`](../kernel/linux/tools/testing/selftests/mtk-apusys/mdla-test.c)，配合原厂 `libmdla_ut.so`、`libapu_mdw.so`、`libdmabufheap.so` 在独立 bionic chroot 运行：
 
 ```sh
 sudo chroot "$runtime" /vendor/bin/mdla-test -f Test -l 60 -d 5
 ```
 
-检查输出中是否出现 `conv2d_uint8`、`Verify pattern 60 times : success` 和零退出码。单进程可能一直使用 core0。要验证双核，请并发运行多个进程，检查各进程的输出比对结果和 `ran on core0`、`ran on core1` 记录。
+多进程并发可验证 `ran on core0` 与 `ran on core1` 均通过比对。
 
-## 开发自己的推理程序
+### MVPU OpenCL 1.2 验证
 
-天玑 8100 支持 [NeuroPilot 5](https://developer.mediatek.com/ai/6423c8b6c612745b3a4baa2c.html)。使用匹配版本的 Neuron SDK 在电脑上将 TFLite 模型编译为 `.dla`，再用手机端 Neuron Runtime 加载。仓库不附带 `ncc-tflite`。下列命令是 [Neuron SDK 工具链文档](https://developer.mediatek.com/ai/64254ccbf55b040d6989a99a.html)中的 MDLA 3.0 目标用法，使用前请确认 SDK 版本和算子支持。
+MT6895 的 MVPU 保护区间需要用 32 位表示结束地址（不含该地址）。当 4 KiB 缓冲区落在 `0xfffff000` 时，结束地址为 `0x100000000`，实测原厂运行时提交的保护区间表没有覆盖这一页。[APUSYS 驱动](../kernel/linux/drivers/misc/mediatek/apusys/apu.c)已在分配前限制代码域的 DMA 地址上界，避开最后一页。34 位数据域保持原有范围。
 
-```sh
-ncc-tflite model.tflite -o model.dla --arch=mdla3.0
-```
+原厂 `vendor/lib64/` 自带 `libmvpu_runtime.so` 和 `libmvpu_clc_cl_compiler.so`（运行时输出 `Security Flow is disable on this platform`），常规 OpenCL 任务直接走 `/dev/apusys` 非安全路径（安全批处理未测）。
 
-1. 在 ARM64 Android 进程中用 `NeuronRuntimeV2_create` 加载模型，查询输入和输出的数量、字节数。原厂 `libneuron_runtime.5.so` 依赖 Android bionic，Debian 的 glibc 应用可以通过 Unix socket 调用独立的推理进程。
-2. 按模型约定的布局、数据类型、量化比例和零点准备原始张量。输入文件不带图片或数组文件头。字节数相同的张量也可能有不同的布局。
-3. 调用 `NeuronRuntimeV2_run`，把结果和同一输入的参考输出比较。连续处理视频帧时复用运行时和缓冲区，分别记录首次调用和连续调用的耗时。结束时调用 `NeuronRuntimeV2_release`。
+- 从匹配的 `system_a`、`vendor_a` 递归收集依赖库；`libunwindstack.so` 需 `system_a` 同版本 `libbase.so` 等基础库（仅在临时目录覆盖，不改 `/mnt/sysmod`）。
+- 拦截 `ioctl(APU_MDW_IOCTL_CMD)` 可核对子命令 `type=6`（`APU_MVPU`）及 `ip_time`、`driver_time`、`ret`。
+- 注意：MVPU OpenCL 报告 `MaxWG=64`；一维 `global_work_size=65536` 返回 `-63`（`CL_INVALID_GLOBAL_WORK_SIZE`），`16384` 正常。
 
-本地开发示例位于 `workspace/mt6895-neuron/`。Git 忽略了 `workspace/`，新克隆的仓库不包含这组脚本。已有示例时，按该目录的 `README.md` 配置 Android NDK、SSH 和 `lpdump`。前两次运行使用原厂相机模型，最后一次使用自己的模型和原始输入。
+## 真机验证记录
 
-```sh
-cd workspace/mt6895-neuron
-./run.sh --info
-./run.sh --zeros
-./run.sh --model /path/to/model.dla /path/to/input0.bin
-```
+Redmi K50 · Debian 13 arm64 · 内核 `7.3.6-g0232485b3123` · 固件 `181a72740919`（Reviser `0x200`，15 contexts，MDLA×2，MVPU×1），2026-12-19：
 
-## 真机记录与排障
-
-2026-12-19 在 Redmi K50、Debian 13 arm64 和内核 `7.3.6-g0232485b3123` 上完成验证。
-
-| 检查 | 结果 |
+| 项目 | 结果 |
 | --- | --- |
-| 只读自检 | 临时挂载新版脚本，NPU 8 项通过，邮箱中断次数不变，两个 IOMMU 保持休眠。 |
-| Linux 自测 | `--idle` 12 项通过，工作内存从 0 增到 180 MiB 后回到 0。 |
-| MDLA 卷积 | 4 个进程各跑 60 次，两个核心均执行过任务，240 次输出比对全部通过。 |
-| 原厂相机模型 | 单输入 2097152 字节，单输出 1572864 字节。相同输入可重复得到相同输出，改变输入后结果随之变化。未验证模型的业务精度。 |
+| 只读自检 | `rubens-test npu` 8 项通过，IOMMU 保持 `suspended` |
+| Linux 自测 | `--idle` 12 项通过，VLM `0 → 180 MiB → 0` |
+| MDLA 卷积 | 4 进程各 60 次，双核均调度，240 次比对通过 |
+| MVPU OpenCL | `ioctl` 确认为 `type=6`。`vec_mix`（16384×int32）10+3 轮、`matmul_f32`（64×64、32×32）均 0 误差（`max_abs_err=0`）。稳态 `vec_mix` `ip_time` 896–904 µs、`total_us` 1204–1491 µs；`64×64` 矩阵乘 `ip_time` 12957 µs、`total_us` 13661 µs；回收后首轮约 46.5–46.8 ms，空闲 ~2.9 s 回收至 `vlm=0` |
+| `npu-mt6895` | 非 root `rubens` 免 `sudo` 通过 `systemd` socket 按需激活与空闲退出（四后端同开峰值 74.4 MiB → 0；旧版三后端测试峰值 125.7 MiB → 0，仅 MDLA 47.5 MiB → 0）。`.dla` 直传 `buffer=NULL, fd>=0` 生效，`npud` 自身开销从 3.24 ms 降至 0.24 ms（端到端中位数 41.97 → 38.84 ms），`camera-sample` 与原厂 `infer.c` SHA-256 完全一致（`e1db6069…`）。原厂 `AIHDR.dla`（`types=[2]`，稳态 1.824 ms，输入变化输出变化）、`scene_detection.dla`（混合 `EDMA→MDLA→EDMA` `types=[4,2,4]`，2.46–3.84 ms）均通过；`run-npud` 已挂齐 `libmvpu*_pub.so` 与 `libmvpuop_mtk_{cv,nn}.so`。标准 `.tflite`（`conv-u8`，`1×64×64×4` UINT8 `CONV_2D`）免 `ncc-tflite` 直跑 MDLA 3.0：`ioctl` 确认为 `types=[2]`，元数据 `dtype=1 rank=4 dims=[1,64,64,4]`，`16384/16384` 与 CPU half-up 参考逐字节一致（`max_diff=0`），稳态 `476–780 µs`（冷启动唤醒 `53.6 ms`）。内置 `rubens-preview-nr` 流 `DC=100`、`last=1123–1678 µs`；MVPU OpenCL `vec_mix`（16384×int32）0 误差 |
+| 中断 / 看门狗 | `apu-wdt` 始终为 `0`，无 timeout / fault |
 
-以下命令可在手机上查看内核版本、设备权限、中断次数和探测日志。
+未测项：整机 `s2idle` 休眠唤醒、受保护/安全 MVPU 批处理、四摄预览与第二 `.dla` 客户端并发、含真实 `type=6` 算子的混合 `.dla`（手机现有 `AIHDR.dla` 实测仅 `types=[2]`；`SR144*256.dla` 多 I/O `run` 返回 `4`、`neuron_detection.mdla3_0` `create` 返回 `4`）。
+
+## 排障
 
 ```sh
-uname -r
-ls -l /dev/apusys
+uname -r && ls -l /dev/apusys
 grep -E 'apu-mbox|apu-wdt' /proc/interrupts
 sudo dmesg | grep -Ei 'mt6895-apusys|19010000.iommu|19015000.iommu'
+sudo journalctl -u npu-mt6895.service --no-pager -n 40
 ```
 
-- **找不到设备时**，检查当前内核的 `mtk-apusys.ko`、Rubens DTB 和 sysmod 是否匹配。首次打开前没有固件版本日志是正常现象。
-- **看门狗触发或应答超时后**，驱动会停止接受任务，并保留可能仍被 DMA 访问的内存。保存日志后重启手机恢复。固件原始日志位于 `/sys/kernel/debug/mt6895-apu-log`，包含二进制记录和文本。
-- **冷启动时**，固件曾报告对 `0x1903d000` 的 NoC 写访问触发 DEVAPC 告警。后续唤醒未复现，原因仍待查明。
+- **找不到 `/dev/apusys`**：核对 `mtk-apusys.ko`、Rubens DTB 与 sysmod 是否匹配；首次打开前无固件版本日志属正常。
+- **看门狗或超时后停止响应**：驱动会锁死并保留 DMA 内存以防踩踏，保存 `/sys/kernel/debug/mt6895-apu-log` 后重启恢复。
+- **冷启动 DEVAPC 告警**：固件曾报告一次对 `0x1903d000` 的 NoC 写告警，后续唤醒未复现，原因待查。

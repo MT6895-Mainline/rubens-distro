@@ -1,0 +1,240 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Zero-copy, on-demand bionic chroot launcher for Rubens (MT6895).
+# Mounts stock Android system/lib64 and requested vendor libraries via
+# read-only bind mounts in a private mount namespace. Nothing stays resident
+# after the launched process exits.
+set -euo pipefail
+ulimit -c 0
+
+usage() {
+    cat <<'EOF'
+Usage: rubens-bionic-run [options] -- <bionic-binary> [args...]
+
+Options:
+  --vendor-lib NAME    Read-only bind-mount /run/rubens-vendor/lib64/<NAME>
+                       at /vendor/lib64/<basename(NAME)>. Repeatable.
+  --vendor-dir DIR     Read-only bind-mount /run/rubens-vendor/<DIR>
+                       at /vendor/<DIR>. Repeatable.
+  --dev NAME           Bind-mount /dev/<NAME> into the chroot. Repeatable.
+                       (urandom, random, zero and null are always mounted.)
+  --bind SRC:DST[:ro]  Bind-mount host SRC at absolute DST inside the chroot.
+                       Repeatable.
+  --env KEY=VAL        Pass environment variable to the bionic process.
+                       Repeatable.
+  --help               Show this help text.
+EOF
+}
+
+vendor_libs=()
+vendor_dirs=()
+extra_devs=()
+extra_binds=()
+extra_envs=()
+in_private=0
+
+orig_args=("$@")
+while (($#)); do
+    case "$1" in
+        --internal-private) in_private=1; shift ;;
+        --vendor-lib) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; vendor_libs+=("$2"); shift 2 ;;
+        --vendor-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; vendor_dirs+=("$2"); shift 2 ;;
+        --dev) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; extra_devs+=("$2"); shift 2 ;;
+        --bind) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; extra_binds+=("$2"); shift 2 ;;
+        --env) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; extra_envs+=("$2"); shift 2 ;;
+        --help|-h) usage; exit 0 ;;
+        --) shift; break ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+if (($# == 0)); then
+    echo "Missing bionic binary path." >&2
+    usage >&2
+    exit 2
+fi
+bin=$1
+shift
+[[ -f $bin && -x $bin ]] || { echo "Binary not executable: $bin" >&2; exit 2; }
+bin=$(realpath "$bin")
+
+if (( !in_private )); then
+    # Preserve LISTEN_FDS / LISTEN_PID when invoked by systemd socket activation.
+    if [[ /proc/self/ns/mnt -ef /proc/1/ns/mnt ]]; then
+        exec unshare -m --propagation private "$0" --internal-private "${orig_args[@]}"
+    fi
+fi
+
+[[ $EUID == 0 ]] || { echo "rubens-bionic-run must run as root" >&2; exit 1; }
+[[ -d /mnt/sysmod/bionic/system && -d /mnt/sysmod/bionic/apex ]] || {
+    echo "Missing /mnt/sysmod/bionic runtime" >&2
+    exit 1
+}
+mountpoint -q /run/rubens-vendor || {
+    echo "/run/rubens-vendor is not mounted" >&2
+    exit 1
+}
+
+tmp=$(mktemp -d /tmp/rubens-bionic.XXXXXXXX)
+root=$tmp/root
+mounts=()
+
+bind_ro() {
+    local src=$1 dst=$2
+    mount --bind "$src" "$dst"
+    mounts+=("$dst")
+    mount -o remount,bind,ro,nosuid,nodev "$dst"
+}
+
+bind_ro_exec() {
+    local src=$1 dst=$2
+    mount --bind "$src" "$dst"
+    mounts+=("$dst")
+    mount -o remount,bind,ro,nosuid,nodev,exec "$dst"
+}
+
+bind_rw() {
+    local src=$1 dst=$2
+    mount --bind "$src" "$dst"
+    mounts+=("$dst")
+}
+
+cleanup() {
+    local i
+    for (( i=${#mounts[@]}-1; i>=0; i-- )); do
+        if mountpoint -q "${mounts[i]}"; then
+            umount -l "${mounts[i]}" 2>/dev/null || true
+        fi
+    done
+    rm -r --one-file-system -- "$tmp" 2>/dev/null || true
+}
+if [[ -z ${LISTEN_FDS:-} ]]; then
+    trap cleanup EXIT
+fi
+
+# Locate active Android system extent using the existing Rubens liblp reader.
+read -r super offset size < <(python3 - <<'PY'
+import runpy
+from pathlib import Path
+
+g = runpy.run_path('/mnt/sysmod/glue/scripts/rubens-vendor-firmware')
+slot = g['boot_slot']()
+device = g['partition']('super')
+g['check_ota']()
+with (Path('/dev') / device.name).open('rb', buffering=0) as disk:
+    fd = disk.fileno()
+    span, slots = g['geometry'](fd)
+    header, tables = g['metadata'](fd, 'ab'.index(slot), span, slots)
+    parts = g['records'](header, tables, 80, '<36sIIII')
+    extents = g['records'](header, tables, 92, '<QIQI')
+    part, = [p for p in parts if p[0].rstrip(b'\0') == ('system_' + slot).encode()]
+    if part[1] & 8 or part[3] != 1:
+        raise SystemExit('Expected a single enabled Android system extent')
+    count, kind, start, source = extents[part[2]]
+    if kind or source or not start or not count or start + count > int((device / 'size').read_text()):
+        raise SystemExit('Invalid Android system extent')
+    print(disk.name, start * 512, count * 512)
+PY
+)
+
+mkdir -p "$tmp/system" "$root"/{apex,linkerconfig,system/bin,system/lib64,vendor/bin,vendor/lib64,dev,proc,data,run,tmp}
+chmod 1777 "$root/tmp"
+mount -t erofs -o "ro,nodev,nosuid,loop,offset=$offset,sizelimit=$size" "$super" "$tmp/system"
+mounts+=("$tmp/system")
+
+# Zero-copy bind mounts for the bionic skeleton and matching stock system libraries.
+bind_ro_exec /mnt/sysmod/bionic/apex "$root/apex"
+bind_ro /mnt/sysmod/bionic/linkerconfig "$root/linkerconfig"
+bind_ro_exec /mnt/sysmod/bionic/system/bin "$root/system/bin"
+bind_ro_exec "$tmp/system/system/lib64" "$root/system/lib64"
+
+# Requested vendor libraries (allow-listed, read-only, zero-copy).
+vendor_root=$(realpath /run/rubens-vendor)
+for name in "${vendor_libs[@]}"; do
+    [[ $name != /* && $name != *..* ]] || { echo "Invalid --vendor-lib: $name" >&2; exit 2; }
+    src=$(realpath "/run/rubens-vendor/lib64/$name")
+    [[ $src == "$vendor_root/"* && -f $src ]] || { echo "Missing vendor lib: $name" >&2; exit 1; }
+    dst="$root/vendor/lib64/$(basename "$name")"
+    : > "$dst"
+    bind_ro_exec "$src" "$dst"
+done
+
+# Requested vendor subdirectories (read-only, zero-copy).
+for rel in "${vendor_dirs[@]}"; do
+    [[ $rel != /* && $rel != *..* ]] || { echo "Invalid --vendor-dir: $rel" >&2; exit 2; }
+    src=$(realpath "/run/rubens-vendor/$rel")
+    [[ $src == "$vendor_root/"* && -d $src ]] || { echo "Missing vendor dir: $rel" >&2; exit 1; }
+    dst="$root/vendor/$rel"
+    mkdir -p "$dst"
+    bind_ro "$src" "$dst"
+done
+
+# Extra host bind mounts (SRC:DST[:ro]).
+for spec in "${extra_binds[@]}"; do
+    IFS=: read -r src dst mode <<< "$spec"
+    [[ -n $src && $dst == /* && $dst != *..* && -e $src ]] || {
+        echo "Invalid --bind spec: $spec" >&2
+        exit 2
+    }
+    target="$root$dst"
+    if [[ -d $src ]]; then
+        mkdir -p "$target"
+    else
+        mkdir -p "$(dirname "$target")"
+        : > "$target"
+    fi
+    if [[ $mode == ro ]]; then
+        bind_ro "$src" "$target"
+    elif [[ -z $mode || $mode == rw ]]; then
+        bind_rw "$src" "$target"
+    else
+        echo "Invalid --bind mode (expected ro or rw): $spec" >&2
+        exit 2
+    fi
+done
+
+# Mount /proc and minimal /dev nodes.
+mount -t proc -o ro,nosuid,nodev,noexec proc "$root/proc"
+mounts+=("$root/proc")
+for dev in urandom random zero null "${extra_devs[@]}"; do
+    [[ $dev != /* && $dev != *..* && -e "/dev/$dev" ]] || {
+        echo "Invalid or missing /dev/$dev" >&2
+        exit 1
+    }
+    dst="$root/dev/$dev"
+    if [[ -d "/dev/$dev" ]]; then
+        mkdir -p "$dst"
+    else
+        mkdir -p "$(dirname "$dst")"
+        : > "$dst"
+    fi
+    bind_rw "/dev/$dev" "$dst"
+done
+
+# Bind the target bionic binary itself (zero-copy, read-only).
+target_bin="$root/vendor/bin/$(basename "$bin")"
+: > "$target_bin"
+bind_ro_exec "$bin" "$target_bin"
+
+env_args=()
+for kv in "${extra_envs[@]}"; do
+    env_args+=("$kv")
+done
+
+if [[ -n ${LISTEN_FDS:-} ]]; then
+    # Under systemd (PrivateMounts=yes, PrivateTmp=yes), PID stays identical so
+    # LISTEN_PID remains valid and the kernel reclaims all mounts on exit.
+    if ((${#env_args[@]})); then
+        exec env "${env_args[@]}" chroot "$root" "/vendor/bin/$(basename "$bin")" "$@"
+    fi
+    exec chroot "$root" "/vendor/bin/$(basename "$bin")" "$@"
+fi
+
+if ((${#env_args[@]})); then
+    env "${env_args[@]}" chroot "$root" "/vendor/bin/$(basename "$bin")" "$@" &
+else
+    chroot "$root" "/vendor/bin/$(basename "$bin")" "$@" &
+fi
+child=$!
+trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 0' TERM INT
+wait "$child"
