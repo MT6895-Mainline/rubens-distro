@@ -57,6 +57,10 @@ check {name} true
         content = content.replace("/sys/class/remoteproc/", "./processors/")
         content = content.replace("/proc/device-tree/soc@0/camisp@1a000000", "./camisp")
         content = content.replace("/sys/class/leds/white:flash", "./flash")
+        content = content.replace("/sys/bus/platform/drivers/", "./drivers/")
+        content = content.replace("/sys/class/misc/", "./misc/")
+        content = content.replace("/proc/interrupts", "./interrupts")
+        content = content.replace("/run/rubens-vendor/", "./vendor/")
         (checks / name).write_text(content.replace("/dev/", "./dev/"))
 
     for name in ("run.inc", "camera.sh", "video.sh"):
@@ -99,6 +103,47 @@ check {name} true
         data.write_text(record + "\n")
         run("focus", status=status)
     print("PASS focus calibration boundaries and malformed fields")
+
+    fixture("npu.sh", (source / "checks/npu.sh").read_text())
+    assert "npu" in run("--list").splitlines()
+    apu = work / "drivers/mt6895-apusys"
+    m4u = work / "drivers/mtk-iommu-mt6895"
+    for client, unit in [("190e1000.apu", "19010000.iommu"), ("apu-data", "19015000.iommu")]:
+        (m4u / unit / "power").mkdir(parents=True)
+        (m4u / unit / "power/runtime_status").write_text("suspended\n")
+        (apu / client / "iommu_group").mkdir(parents=True)
+        (apu / client / "iommu").mkdir()
+        (apu / client / "iommu/device").symlink_to(m4u / unit)
+    misc = work / "misc/apusys"
+    misc.mkdir(parents=True)
+    (misc / "device").symlink_to(apu / "190e1000.apu")
+    (misc / "dev").write_text("1:3\n")  # /dev/null on Linux
+    (work / "dev/apusys").symlink_to("/dev/null")
+    (work / "dev/dma_heap").mkdir()
+    (work / "dev/dma_heap/system").symlink_to("/dev/null")
+    vendor = work / "vendor/lib64"
+    vendor.mkdir(parents=True)
+    for lib in ("libapu_mdw.so", "libneuron_runtime.5.so"):
+        (vendor / lib).write_text("fixture")
+    irqs = work / "interrupts"
+    irqs.write_text(" 31: 0 0 GICv3 624 Level apu-mbox\n 72: 0 0 GICv3 571 Level apu-wdt\n")
+    run("npu")
+    (m4u / "19010000.iommu/power/runtime_status").write_text("active\n")
+    irqs.write_text(" 31: 8 1 GICv3 624 Level apu-mbox\n 72: 0 0 GICv3 571 Level apu-wdt\n")
+    run("npu")
+    (misc / "dev").write_text("10:261\n")
+    (m4u / "19010000.iommu/power/runtime_status").write_text("error\n")
+    data_link = apu / "apu-data/iommu/device"
+    data_link.unlink()
+    data_link.symlink_to(m4u / "19010000.iommu")
+    irqs.write_text(" 72: 0 1 GICv3 571 Level apu-wdt\n")
+    (vendor / "libneuron_runtime.5.so").unlink()
+    output = run("npu", status=1)
+    for label in ("APUSYS control device", "APU code IOMMU", "APU data IOMMU",
+                  "APU mailbox IRQ", "APU watchdog clear", "Vendor Neuron runtime"):
+        assert f"FAIL  {label}" in output, output
+    assert "OK    Vendor APU middleware" in output
+    print("PASS NPU registration, runtime power, DMA domains, interrupts and vendor libraries")
 
 
 if __name__ == "__main__":

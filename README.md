@@ -94,6 +94,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | --- | --- | --- |
 | CPU | Working | |
 | GPU | Working | |
+| NPU | Partial | [APUSYS on Rubens](docs/NPU.md) · Dual-core MDLA inference verified, MVPU discovery only |
 | UFS | Working | |
 | Display | Working | |
 | Backlight | Working | |
@@ -151,6 +152,7 @@ Choose one of the alternatives separated by `|`.
 ```text
 sudo rubens-test                         # Read-only hardware and service checks in parallel
 rubens-test --list                       # List available sections
+sudo rubens-test npu                     # Check APUSYS and vendor libraries without waking the NPU
 sudo rubens-test camera video            # Run only camera and video checks
 rubens-charge status                     # Show the current charge thresholds
 sudo rubens-charge enable|disable        # Toggle the charge limit (default stop 80%, resume 75%)

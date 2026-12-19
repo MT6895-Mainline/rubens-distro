@@ -39,6 +39,7 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 ```sh
 rubens-test --list
 sudo rubens-test
+sudo rubens-test npu
 sudo rubens-test camera video
 sudo rubens-test -j 1 --timeout 30 power input
 ```
@@ -46,6 +47,8 @@ sudo rubens-test -j 1 --timeout 30 power input
 Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](tools/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
 
 The camera section detects the graph from the running device tree. Both builds check the four sensor subdevices and CAMSV. On ISP builds it also checks the cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
+
+The NPU section checks the APUSYS character device, code and data IOMMUs, system DMA heap, mailbox and watchdog interrupts, and the stock APU middleware and Neuron libraries. It leaves `/dev/apusys` unopened so an idle NPU stays asleep. For active command, memory reclamation and convolution tests, see the [MT6895 APUSYS selftests](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst).
 
 ## Camera capture
 
