@@ -255,7 +255,6 @@ def stage_npu_mt6895(glue, scratch, out_dir):
     link.symlink_to("libnpu-mt6895.so.1")
     for hdr in ("npu_mt6895.h", "npu_proto.h"):
         install(npu / hdr, glue / "include" / hdr)
-    install(npu / "models.conf.example", glue / "npu-mt6895/models.conf")
     for suffix in ("socket", "service"):
         name = f"npu-mt6895.{suffix}"
         install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)

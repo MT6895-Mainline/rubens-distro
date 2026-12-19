@@ -94,7 +94,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | --- | --- | --- |
 | CPU | Working | |
 | GPU | Working | |
-| NPU | Working | [APUSYS on Rubens](docs/NPU.md) |
+| NPU | Working | [APUSYS on Rubens](src/npu-mt6895/docs/OVERVIEW.md) |
 | UFS | Working | |
 | Display | Working | |
 | Backlight | Working | |
