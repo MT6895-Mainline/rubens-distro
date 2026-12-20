@@ -112,7 +112,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Bluetooth | Working | |
 | Wi-Fi | Working | |
 | Modem | Untested | No `/dev/wwan*` or `/dev/ccci*` |
-| GPS/GNSS | Untested | `conninfra` `GPS=[0]`, no `/dev/gnss*` |
+| GPS/GNSS | Working | |
 | IR TX | Working | |
 | Camera | Working | |
 | TEE  | Working | Microtrust ISEE |
