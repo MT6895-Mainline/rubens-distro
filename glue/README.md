@@ -73,6 +73,24 @@ export LD_LIBRARY_PATH=/mnt/sysmod/glue/libcamera/lib
 ./cam -c rubens:0 -s role=viewfinder,pixelformat=NV12 --strict-formats --capture=32
 ```
 
+## HiFi3 audio decoding
+
+GStreamer automatically selects `mt6895adspdec` for 44.1 or 48 kHz stereo MPEG-1 Layer III and MPEG-4 AAC-LC (ADTS or raw access units from a container such as M4A). Other formats use their existing decoders. Applications that decode audio themselves, including the FFmpeg CLI, need their own integration.
+
+The [plugin](../src/gst-mt6895-adsp/gstmt6895adsp.c) submits 16 frames at a time to [the kernel driver](../kernel/linux/drivers/misc/mediatek/mt6895-adsp.c) via `/dev/mt6895-adsp`. The bootloader supplies the firmware. HiFi3 core A decodes into shared memory and returns stereo S16LE samples through the driver. PipeWire retains the normal PCM mixing, volume and device routing. No ALSA compressed playback sink is required. The plugin replays preceding frames to restore decoder state across batches. Buffering can add about 0.4 seconds to live input.
+
+If the device is unavailable or a batch fails, the plugin uses libavcodec. To bypass the plugin for one process set `GST_PLUGIN_FEATURE_RANK=mt6895adspdec:NONE`.
+
+Run `sudo rubens-test audio` for a read-only device check. To check actual decoding, compare the counters before and after playing a supported file as the desktop user. Each counter records successful DSP batches.
+
+```sh
+cat /sys/class/misc/mt6895-adsp/device/batches
+gst-launch-1.0 -q playbin3 uri="file://$(realpath sample.mp3)"
+cat /sys/class/misc/mt6895-adsp/device/batches
+```
+
+The [audio regression test](../scripts/test-rubens-audio.py) generates stereo sweeps and compares sample counts and relative RMS error against FFmpeg. It needs Python 3, FFmpeg and GStreamer on the phone and never opens a speaker. From the repository root on a USB-connected host, run `ssh rubens@172.16.42.1 python3 - < scripts/test-rubens-audio.py`.
+
 ## FFmpeg hardware decode
 
 Both rootfs flavors install FFmpeg. Use `-hwaccel vaapi` to enable hardware decode and `-hwaccel_output_format vaapi` to keep decoded frames in hardware surfaces. The self-test uses `/dev/dri/renderD128` by default. Set `RUBENS_DRM_DEV` to select a different render node for the test.

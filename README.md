@@ -105,6 +105,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Battery | Working | with threshold control |
 | Flash LED | Working | |
 | Speaker | Working | |
+| Audio decode | Working | [GStreamer and MT6895 HiFi3](glue/README.md#hifi3-audio-decoding) |
 | Earpiece | Working | |
 | Headphone | Working | |
 | Haptics | Working | |

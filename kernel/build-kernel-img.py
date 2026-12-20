@@ -62,6 +62,27 @@ def arm64_cc(work):
     return "cc" if platform.machine() in ("aarch64", "arm64") else "aarch64-linux-gnu-gcc"
 
 
+def stage_adsp(glue, work):
+    sdk = work.parent / "vaapi-sysroot" / "usr"
+    includes = []
+    if platform.machine() in ("aarch64", "arm64"):
+        includes = shlex.split(subprocess.check_output(
+            ["pkg-config", "--cflags", "gstreamer-audio-1.0", "libavcodec", "libavutil"],
+            text=True))
+    else:
+        includes = [f"-I{sdk / path}" for path in (
+            "include/gstreamer-1.0", "include/glib-2.0",
+            "lib/aarch64-linux-gnu/glib-2.0/include")]
+    kernel_src = Path(os.environ.get("KERNEL_SRC", DISTRO / "kernel/linux"))
+    dest = glue / "gstreamer-1.0/libgstmt6895adsp.so"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run(arm64_cc(work), "-O2", "-Wall", "-Wextra", "-fPIC", "-shared", "-Wl,-z,defs",
+        *includes, "-iquote", kernel_src / "include/uapi/linux",
+        DISTRO / "src/gst-mt6895-adsp/gstmt6895adsp.c", "-o", dest,
+        "-lgstaudio-1.0", "-lgstreamer-1.0", "-lgobject-2.0", "-lglib-2.0",
+        "-lavcodec", "-lavutil")
+
+
 def stage_gps_bridge(glue, work):
     source = DISTRO / "src/mt6895-gps-bridge"
     if not (source / "Makefile").is_file():
@@ -413,6 +434,7 @@ def main():
         glue = stage / "glue"
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
         stage_camera(glue, work)
+        stage_adsp(glue, work)
         stage_teed(glue, work)
         stage_gps_bridge(glue, work)
         stage_libfprint(glue, work)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the Debian arm64 SDK shared by VA-API, teed, libfprint and ModemManager."""
+"""Prepare the Debian arm64 SDK shared by the sysmod components."""
 import lzma
 import os
 import platform
@@ -9,6 +9,9 @@ import urllib.request
 from pathlib import Path
 
 PACKAGES = {
+    "libgstreamer1.0-dev", "libgstreamer1.0-0",
+    "libgstreamer-plugins-base1.0-dev", "libgstreamer-plugins-base1.0-0",
+    "libavcodec-dev", "libavcodec61", "libavutil-dev", "libavutil59",
     "libcap2", "libdbus-1-dev", "libdbus-1-3", "libgudev-1.0-dev", "libgudev-1.0-0",
     "libpolkit-gobject-1-dev", "libpolkit-gobject-1-0", "libsystemd-dev", "libsystemd0",
     "libudev-dev",
@@ -50,10 +53,12 @@ def main() -> None:
     distro = Path(__file__).resolve().parents[1]
     scratch = Path(os.environ.get("SCRATCH", distro / "workspace/build")).resolve()
     vaapi_cc = scratch / "vaapi-cc"
+    sysroot = scratch / "vaapi-sysroot"
     if (os.environ.get("FPRINT_CROSS_FILE") and os.environ.get("MODEM_CROSS_FILE")
+            and (sysroot / "usr/include/gstreamer-1.0/gst/audio/gstaudiodecoder.h").is_file()
+            and (sysroot / "usr/include/aarch64-linux-gnu/libavcodec/avcodec.h").is_file()
             and (os.environ.get("VAAPI_CC") or vaapi_cc.is_file() or host_cc_ready())):
         return
-    sysroot = scratch / "vaapi-sysroot"
     manifest = sysroot / ".packages"
     if vaapi_cc.is_file() and manifest.is_file() and PACKAGES <= set(manifest.read_text().splitlines()):
         return
