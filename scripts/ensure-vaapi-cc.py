@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the Debian arm64 SDK shared by VA-API, teed and libfprint."""
+"""Prepare the Debian arm64 SDK shared by VA-API, teed, libfprint and ModemManager."""
 import lzma
 import os
 import platform
@@ -9,6 +9,9 @@ import urllib.request
 from pathlib import Path
 
 PACKAGES = {
+    "libcap2", "libdbus-1-dev", "libdbus-1-3", "libgudev-1.0-dev", "libgudev-1.0-0",
+    "libpolkit-gobject-1-dev", "libpolkit-gobject-1-0", "libsystemd-dev", "libsystemd0",
+    "libudev-dev",
     "libc6",
     "libc6-dev",
     "linux-libc-dev",
@@ -47,13 +50,15 @@ def main() -> None:
     distro = Path(__file__).resolve().parents[1]
     scratch = Path(os.environ.get("SCRATCH", distro / "workspace/build")).resolve()
     vaapi_cc = scratch / "vaapi-cc"
-    if os.environ.get("FPRINT_CROSS_FILE") and (os.environ.get("VAAPI_CC") or vaapi_cc.is_file() or host_cc_ready()):
+    if (os.environ.get("FPRINT_CROSS_FILE") and os.environ.get("MODEM_CROSS_FILE")
+            and (os.environ.get("VAAPI_CC") or vaapi_cc.is_file() or host_cc_ready())):
         return
     sysroot = scratch / "vaapi-sysroot"
     manifest = sysroot / ".packages"
     if vaapi_cc.is_file() and manifest.is_file() and PACKAGES <= set(manifest.read_text().splitlines()):
         return
 
+    needed = PACKAGES - set(manifest.read_text().splitlines()) if manifest.is_file() else PACKAGES
     mirror = os.environ.get("RUBENS_MIRROR", "https://mirrors.tuna.tsinghua.edu.cn").rstrip("/")
     if not mirror.endswith("/debian"):
         mirror = f"{mirror}/debian"
@@ -70,10 +75,10 @@ def main() -> None:
                 pkg = line[9:].strip()
             elif line.startswith("Filename: "):
                 fn = line[10:].strip()
-        if pkg in PACKAGES and fn:
+        if pkg in needed and fn:
             found[pkg] = fn
 
-    missing = PACKAGES - found.keys()
+    missing = needed - found.keys()
     if missing:
         raise RuntimeError(f"Missing packages in Debian trixie arm64 index: {sorted(missing)}")
 

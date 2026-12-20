@@ -27,3 +27,11 @@
 	path = src/npu-mt6895
 	url = https://github.com/MT6895-Mainline/npu-mt6895.git
 	branch = master
+[submodule "mtk-ccci-userspace"]
+	path = src/mtk-ccci-userspace
+	url = https://github.com/MT6895-Mainline/mtk-ccci-userspace.git
+	branch = mt6895-xiaomi-rubens
+[submodule "modemmanager-mtk-soc"]
+	path = src/modemmanager-mtk-soc
+	url = https://github.com/MT6895-Mainline/modemmanager-mtk-soc.git
+	branch = mt6895-xiaomi-rubens

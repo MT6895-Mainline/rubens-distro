@@ -11,7 +11,7 @@
 Run from the repository root:
 
 ```sh
-git submodule update --init kernel/linux src/libcamera src/teed-mt6895 src/libfprint
+git submodule update --init --recursive
 
 # 1. Set the base rootfs path
 export RUBENS_BASE=/home/u57u/Projects/sirius-distro/workspace/build/base
@@ -29,6 +29,7 @@ Use `./build.sh linux` for kernel development. The Rubens device tree enables th
 
 During packaging, `kernel/build-kernel-img.py` builds and installs the device services and libraries.
 
+- The [cellular modem](MODEM.md) uses `src/mtk-ccci-userspace` and `src/modemmanager-mtk-soc`. Both use the `mt6895-xiaomi-rubens` branch. Native builds also need development packages for D-Bus, GUdev, Polkit and systemd. Cross builds use the shared arm64 sysroot by default or a Meson cross file supplied through `MODEM_CROSS_FILE`.
 - [teed-mt6895](https://github.com/MT6895-Mainline/teed-mt6895) includes the daemon and four trusted applications. The [FPC1022 libfprint driver](https://github.com/MT6895-Mainline/libfprint/tree/fpc1022) includes a drop-in for Debian's fprintd. Both share the Debian arm64 sysroot with VA-API by default. Set `FPRINT_CROSS_FILE` to use a custom Meson cross file.
 - The [camera runtime](CAMERA.md#build--deploy) includes libcamera and its matching PipeWire SPA plugin. Packaging builds the plugin against a temporary SDK from the same build. Use `./build.sh libcamera` or `./build.sh libspa-libcamera` to export standalone development artifacts.
 

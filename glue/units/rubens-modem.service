@@ -1,0 +1,13 @@
+[Unit]
+Description=Rubens cellular modem (MediaTek CCCI and MIPC)
+BindsTo=rubens-modem-owner.service
+After=rubens-modem-owner.service dbus.service ModemManager.service
+Conflicts=ModemManager.service
+ConditionPathExists=/dev/ccci_monitor
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.ModemManager1
+Environment=LD_LIBRARY_PATH=/mnt/sysmod/glue/modem/lib
+ExecStart=/mnt/sysmod/glue/modem/sbin/ModemManager --filter-policy=ALLOWLIST-ONLY
+Restart=no

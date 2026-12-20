@@ -14,3 +14,11 @@ link "$store/scripts/rubens-kernel-glue" usr/lib/systemd/system-generators/ruben
 for path in MediaTek/mt6895_mt6368 conf.d/mt6895-mt6368; do
     link "$store/alsa/ucm2/$path" "usr/share/alsa/ucm2/$path"
 done
+# The daemon, client and authorization policy are updated together on cust.
+# Leave distro-owned files in place when a desktop already provides them.
+for path in usr/share/dbus-1/system.d/org.freedesktop.ModemManager1.conf \
+            usr/share/polkit-1/actions/org.freedesktop.ModemManager1.policy; do
+    if [[ ! -e $target/$path && ! -L $target/$path ]]; then
+        link "$store/modem/${path##*/}" "$path"
+    fi
+done

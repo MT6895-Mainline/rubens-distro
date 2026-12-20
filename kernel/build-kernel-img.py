@@ -100,9 +100,7 @@ def stage_teed(glue, work):
     shutil.copytree(prefix / "share/thh", glue / "share/thh")
 
 
-def fprint_cross_file(work):
-    if os.environ.get("FPRINT_CROSS_FILE"):
-        return Path(os.environ["FPRINT_CROSS_FILE"]).resolve()
+def arm64_cross_file(work):
     sdk = work.parent / "vaapi-sysroot"
     cross = work / "arm64.ini"
     cross.write_text(f"""[binaries]
@@ -134,7 +132,7 @@ def stage_libfprint(glue, work):
     build = work / "libfprint-build"
     cross = []
     if platform.machine() not in ("aarch64", "arm64"):
-        cross = ["--cross-file", fprint_cross_file(work)]
+        cross = ["--cross-file", os.environ.get("FPRINT_CROSS_FILE") or arm64_cross_file(work)]
     run("meson", "setup", build, source, *cross, "--buildtype=release", "--wrap-mode=nodownload",
         "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false", "-Dgtk-examples=false",
         "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
@@ -216,6 +214,50 @@ def write_glue_manifest(glue: Path):
         os.fchmod(tmp.fileno(), 0o644)
     os.replace(tmp.name, manifest)
     print(f"glue manifest: {manifest}", flush=True)
+
+
+def stage_modem(glue, work, kernel):
+    """Keep the AT/MIPC plugin, MM daemon, owner and kernel in the same image."""
+    owner = DISTRO / "src/mtk-ccci-userspace"
+    mm = DISTRO / "src/modemmanager-mtk-soc"
+    scripts = owner / "src/mtk_ccci_userspace"
+    if not (scripts / "rubens.properties").is_file() or not (mm / "meson.build").is_file():
+        raise ValueError("initialize the Rubens CCCI and ModemManager submodules")
+    bundle = glue / "modem"
+    service = bundle / "owner"
+    for name in ("start_owner.py", "mdinit.py", "at_cfun.py", "qqc_rpc_sar.py", "rubens.properties"):
+        install(scripts / name, service / name)
+    install(kernel / "include/config/kernel.release", service / "kernel.release")
+    install(owner / "LICENSE", service / "LICENSE")
+
+    build = work / "mm-build"
+    cross = []
+    if platform.machine() not in ("aarch64", "arm64"):
+        cross = ["--cross-file", os.environ.get("MODEM_CROSS_FILE") or arm64_cross_file(work)]
+    prefix = "/mnt/sysmod/glue/modem"
+    run("meson", "setup", build, mm, *cross, "--buildtype=release", "--wrap-mode=nodownload",
+        "--prefix=" + prefix, "--libdir=lib", "--sysconfdir=etc", "--datadir=share",
+        "-Dstrip=true", "-Dudevdir=/usr/lib/udev", "-Ddbus_policy_dir=/etc/dbus-1/system.d",
+        "-Dsystemdsystemunitdir=no", "-Dsystemd_journal=true", "-Dsystemd_suspend_resume=true",
+        "-Dauto_features=disabled", "-Dplugin_mtk_soc=enabled", "-Dplugin_generic=enabled",
+        "-Dqmi=false", "-Dqrtr=false", "-Dmbim=false", "-Dintrospection=false", "-Dvapi=false",
+        "-Dman=false", "-Dgtk_doc=false", "-Dbash_completion=false", "-Dexamples=false")
+    run("meson", "compile", "-C", build, "-j", str(min(os.cpu_count() or 1, 16)))
+    stage = work / "mm-install"
+    run("meson", "install", "--no-rebuild", "-C", build, "--destdir", stage)
+    files = stage / prefix.lstrip("/")
+    for path in ("sbin/ModemManager", "bin/mmcli", "lib/libmm-glib.so.0",
+                 "lib/ModemManager/libmm-plugin-mtk-soc.so",
+                 "lib/ModemManager/libmm-plugin-generic.so"):
+        install(files / path, bundle / path)
+        if path.startswith(("sbin/", "bin/")):
+            (bundle / path).chmod(0o755)
+    # polkit's pkg-config path may be prefixed with the cross sysroot.
+    for name in ("org.freedesktop.ModemManager1.conf", "org.freedesktop.ModemManager1.policy"):
+        (file,) = stage.rglob(name)
+        install(file, bundle / name)
+    for name in ("COPYING", "COPYING.LIB"):
+        install(mm / name, bundle / name)
 
 
 def stage_camera(glue, work):
@@ -375,6 +417,7 @@ def main():
         stage_gps_bridge(glue, work)
         stage_libfprint(glue, work)
         stage_npu_mt6895(glue, scratch, out_dir)
+        stage_modem(glue, work, kernel)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):
             keyfile.chmod(0o600)
         runtime = scratch / "rubens-bionic.tar.xz"

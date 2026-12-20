@@ -111,7 +111,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Microphone | Working | |
 | Bluetooth | Working | |
 | Wi-Fi | Working | |
-| Modem | Untested | No `/dev/wwan*` or `/dev/ccci*` |
+| Modem | Working | [Enable LTE/5G data](docs/MODEM.md) |
 | GPS/GNSS | Working | |
 | NFC | Working | |
 | IR TX | Working | |

@@ -1,0 +1,8 @@
+# Associate the AT port and all direct-IP interfaces with the same MD1.
+ACTION!="add|change|move|bind", GOTO="rubens_md_end"
+SUBSYSTEM=="tty", KERNEL=="ttyCCCI0", DRIVERS=="ccci_at_tty", ENV{ID_MM_PORT_TYPE_AT_PRIMARY}="1", ENV{ID_MM_TTY_FLOW_CONTROL}="none", GOTO="rubens_md_port"
+SUBSYSTEM=="net", KERNEL=="ccmni[0-9]*", GOTO="rubens_md_port"
+GOTO="rubens_md_end"
+LABEL="rubens_md_port"
+ENV{ID_MM_MTK_SOC}="1", ENV{ID_MM_PHYSDEV_UID}="mtk-soc-ccci-md1", ENV{ID_MM_CANDIDATE}="1", ENV{ID_MM_DEVICE_PROCESS}="1"
+LABEL="rubens_md_end"

@@ -1,0 +1,24 @@
+[Unit]
+Description=Rubens MD1 file service and RPC owner
+Requires=rubens-vendor-firmware.service
+After=rubens-vendor-firmware.service systemd-udev-trigger.service local-fs.target
+Before=rubens-modem.service
+PartOf=rubens-modem.service
+ConditionPathExists=/dev/ccci_monitor
+
+[Service]
+Type=exec
+Environment=MTK_CCCI_BOARD=rubens
+RuntimeDirectory=mtk-ccci
+RuntimeDirectoryMode=0700
+UMask=0077
+PrivateMounts=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -B /mnt/sysmod/glue/modem/owner/start_owner.py
+ExecStartPost=/usr/bin/python3 -B /mnt/sysmod/glue/modem/owner/at_cfun.py
+TimeoutStartSec=105
+TimeoutStopSec=20
+Restart=no
