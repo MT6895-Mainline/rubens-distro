@@ -298,15 +298,18 @@ def stage_camera(glue, work):
     (glue.parent / "lib/firmware/remoteproc_scp").write_text("Rubens userspace CCD transport\n")
 
 
-def stage_npu_mt6895(glue, scratch, out_dir):
+def stage_npu_mt6895(glue, work):
     """System-level NeuroPilot 6 daemon, optional bionic mvpud, client lib and socket units."""
-    npu = out_dir / "npu-mt6895"
-    headers = ("npu_mt6895.h", "npu_types.h")
-    if not all((npu / name).is_file() for name in ("npud", "libnpu-mt6895.so.2", *headers)):
-        env = {**os.environ, "SCRATCH": str(scratch), "OUT_DIR": str(out_dir)}
-        run("bash", DISTRO / "scripts/build-npu-mt6895.sh", env=env)
-    if not (npu / "npud").is_file():
-        return
+    source = DISTRO / "src/npu-mt6895"
+    if not (source / "Makefile").is_file():
+        raise ValueError("initialize the NPU submodule with git submodule update --init src/npu-mt6895")
+    # Keep both objects and exports private to this sysmod build. A previous
+    # standalone build may use different sources, compiler or Android NDK.
+    prefix = work / "npu-install"
+    run("bash", DISTRO / "scripts/build-npu-mt6895.sh", cwd=DISTRO,
+        env={**os.environ, "SCRATCH": str(work), "OUT_DIR": str(prefix),
+             "HOST_CC": os.environ.get("HOST_CC") or arm64_cc(work)})
+    npu = prefix / "npu-mt6895"
     libexec = glue / "libexec/npu-mt6895"
     libexec.mkdir(parents=True, exist_ok=True)
     (libexec / "libapuwareutils_v2.mtk.so").unlink(missing_ok=True)
@@ -320,11 +323,11 @@ def stage_npu_mt6895(glue, scratch, out_dir):
         link.unlink()
     link.symlink_to("libnpu-mt6895.so.2")
     (glue / "include/npu_proto.h").unlink(missing_ok=True)
-    for hdr in headers:
+    for hdr in ("npu_mt6895.h", "npu_types.h"):
         install(npu / hdr, glue / "include" / hdr)
     for suffix in ("socket", "service"):
         name = f"npu-mt6895.{suffix}"
-        install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)
+        install(source / "systemd" / name, glue / "units" / name)
     with (glue / "units.enable").open("a") as units:
         units.write("npu-mt6895.socket sockets.target\n")
     if (npu / "mvpud").is_file() and (npu / "run-mvpud").is_file():
@@ -333,7 +336,7 @@ def stage_npu_mt6895(glue, scratch, out_dir):
             (libexec / name).chmod(0o755)
         for suffix in ("socket", "service"):
             name = f"mvpu-mt6895.{suffix}"
-            install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)
+            install(source / "systemd" / name, glue / "units" / name)
         with (glue / "units.enable").open("a") as units:
             units.write("mvpu-mt6895.socket sockets.target\n")
 
@@ -465,7 +468,7 @@ def main():
         stage_teed(glue, work)
         stage_gps_bridge(glue, work)
         stage_libfprint(glue, work)
-        stage_npu_mt6895(glue, scratch, out_dir)
+        stage_npu_mt6895(glue, work)
         stage_modem(glue, work, kernel)
         for keyfile in glue.glob("run/NetworkManager/system-connections/*.nmconnection"):
             keyfile.chmod(0o600)
