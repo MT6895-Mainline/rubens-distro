@@ -1,0 +1,180 @@
+#!/usr/bin/python3 -I
+"""Inspect the Rubens SN110T or run one Linux NFC tag discovery session."""
+
+import argparse
+import errno
+import os
+from pathlib import Path
+import select
+import signal
+import socket
+import struct
+import sys
+import time
+
+# Linux UAPI: linux/{netlink,genetlink,nfc}.h. Use a separate event socket
+# so a target found before the START_POLL acknowledgement is never lost.
+NETLINK_GENERIC, SOL_NETLINK, NETLINK_ADD_MEMBERSHIP = 16, 270, 1
+GENL_ID_CTRL, CTRL_CMD_GETFAMILY, CTRL_ATTR_FAMILY_NAME = 16, 3, 2
+CTRL_ATTR_FAMILY_ID, CTRL_ATTR_MCAST_GROUPS = 1, 7
+NLMSG_ERROR, NLMSG_DONE = 2, 3
+REQUEST, ACK, DUMP = 1, 4, 0x300
+GET_DEVICE, DEV_UP, DEV_DOWN = 1, 2, 3
+START_POLL, STOP_POLL, GET_TARGET, TARGETS_FOUND = 6, 7, 8, 9
+DEVICE_INDEX, PROTOCOLS, DEVICE_POWERED, IM_PROTOCOLS = 1, 3, 12, 13
+PROTOCOL_NAMES = {1: "Jewel", 2: "MIFARE/Type 2", 3: "FeliCa",
+                  4: "ISO 14443-A", 6: "ISO 14443-B", 7: "ISO 15693"}
+POLL_MASK = sum(1 << bit for bit in PROTOCOL_NAMES)
+HEADER = struct.Struct("=IHHII")
+
+
+def attr(kind, value):
+    if isinstance(value, int):
+        value = struct.pack("=I", value)
+    return struct.pack("=HH", len(value) + 4, kind) + value + bytes(-len(value) % 4)
+
+
+def attrs(data):
+    fields = {}
+    while data:
+        length, kind = struct.unpack_from("=HH", data)
+        if not 4 <= length <= len(data):
+            raise ValueError("Invalid netlink attribute")
+        fields[kind & 0x3fff] = data[4:length]
+        data = data[(length + 3) & ~3:]
+    return fields
+
+
+def number(value):
+    return int.from_bytes(value, sys.byteorder)
+
+
+def messages(sock):
+    packet, (sender, _) = sock.recvfrom(65536)
+    if sender:
+        return
+    while packet:
+        length, kind, _, seq, _ = HEADER.unpack_from(packet)
+        if not HEADER.size <= length <= len(packet):
+            raise ValueError("Invalid netlink message")
+        yield kind, seq, packet[HEADER.size:length]
+        packet = packet[(length + 3) & ~3:]
+
+
+class Controller:
+    def __init__(self, sock, index):
+        self.sock = sock
+        self.seq = 0
+        self.family = GENL_ID_CTRL
+        self.index = index
+        sock.settimeout(6)
+        info, = self.request(CTRL_CMD_GETFAMILY, attr(CTRL_ATTR_FAMILY_NAME, b"nfc\0"))
+        self.family = number(info[CTRL_ATTR_FAMILY_ID])
+        self.groups = info.get(CTRL_ATTR_MCAST_GROUPS, b"")
+
+    def request(self, cmd, payload=b"", dump=False):
+        if self.family != GENL_ID_CTRL:
+            payload = attr(DEVICE_INDEX, self.index) + payload
+        self.seq += 1
+        body = struct.pack("=BBH", cmd, 1, 0) + payload
+        flags = REQUEST | (DUMP if dump else ACK)
+        self.sock.sendto(HEADER.pack(HEADER.size + len(body), self.family, flags,
+                                     self.seq, 0) + body, (0, 0))
+        results = []
+        while True:
+            for kind, seq, data in messages(self.sock):
+                if seq != self.seq:
+                    continue
+                if kind in (NLMSG_ERROR, NLMSG_DONE):
+                    code, = struct.unpack_from("=i", data)
+                    if code:
+                        raise OSError(-code, os.strerror(-code))
+                    return results
+                if kind == self.family:
+                    results.append(attrs(data[4:]))
+
+    def subscribe(self, events):
+        # Assign a nonzero port ID before joining the multicast group.
+        # An unbound socket misses kernel notifications sent from port 0.
+        events.bind((0, 0))
+        for group in attrs(self.groups).values():
+            fields = attrs(group)
+            if fields[1].rstrip(b"\0") == b"events":
+                events.setsockopt(SOL_NETLINK, NETLINK_ADD_MEMBERSHIP, number(fields[2]))
+                return
+        raise RuntimeError("Linux NFC events group unavailable")
+
+    def discover(self, events, protocols, timeout):
+        self.subscribe(events)
+        self.request(START_POLL, attr(IM_PROTOCOLS, protocols & POLL_MASK))
+        try:
+            print(f"Scanning nfc{self.index} for {timeout} s. Hold a tag near the rear camera.", flush=True)
+            deadline = time.monotonic() + timeout
+            while (remaining := deadline - time.monotonic()) > 0:
+                if not select.select([events], [], [], remaining)[0]:
+                    break
+                for kind, _, data in messages(events):
+                    if kind != self.family or not data or data[0] != TARGETS_FOUND:
+                        continue
+                    if number(attrs(data[4:])[DEVICE_INDEX]) == self.index:
+                        return self.request(GET_TARGET, dump=True)
+            return []
+        finally:
+            try:
+                self.request(STOP_POLL)
+            except OSError as exc:
+                # The kernel automatically stops polling when it finds a tag.
+                if exc.errno != errno.EINVAL:
+                    raise
+
+
+def protocols(mask):
+    return ", ".join(name for bit, name in PROTOCOL_NAMES.items() if mask & (1 << bit))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["status", "scan"], nargs="?", default="status")
+    parser.add_argument("--timeout", type=int, default=15, metavar="SECONDS")
+    args = parser.parse_args()
+    if not 1 <= args.timeout <= 300:
+        parser.error("timeout must be between 1 and 300 seconds")
+    nodes = list(Path("/sys/bus/i2c/devices/3-0028/nfc").glob("nfc[0-9]*"))
+    if len(nodes) != 1:
+        raise RuntimeError("SN110T not registered on I2C3 at 0x28")
+    index = int(nodes[0].name[3:])
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC) as sock:
+        ctrl = Controller(sock, index)
+        device, = ctrl.request(GET_DEVICE)
+        powered = number(device[DEVICE_POWERED])
+        supported = number(device[PROTOCOLS])
+        if args.action == "status":
+            print(f"nfc{index}  SN110T  {'on' if powered else 'off'}  {protocols(supported)}")
+            return 0
+        if os.geteuid():
+            raise RuntimeError(f"Use sudo {sys.argv[0]} scan to start discovery")
+        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC) as events:
+            if not powered:
+                ctrl.request(DEV_UP)
+            try:
+                tags = ctrl.discover(events, supported, args.timeout)
+                for tag in tags:
+                    mask = number(tag[PROTOCOLS])
+                    print("Tag detected:", protocols(mask) or f"protocol mask {mask:#x}")
+                if not tags:
+                    print("No tag detected")
+                    return 1
+            finally:
+                if not powered:
+                    ctrl.request(DEV_DOWN)
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, RuntimeError, ValueError, KeyError, struct.error) as exc:
+        sys.exit(f"rubens-nfc: {exc}")

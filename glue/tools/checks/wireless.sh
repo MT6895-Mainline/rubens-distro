@@ -7,3 +7,12 @@ check 'factory BT address' test -s /lib/firmware/mediatek/mt6895/BT_Addr
 
 check 'Wi-Fi interface' test -d /sys/class/net/wlan0
 check 'Bluetooth controller' test -d /sys/class/bluetooth/hci0
+
+# Check the on-board NCI transport without powering up the RF field.
+nfc_controller() {
+    for dev in /sys/bus/i2c/devices/3-0028/nfc/nfc[0-9]*; do
+        [ -d "$dev" ] && [ "$dev" -ef "/sys/class/nfc/${dev##*/}" ] && return 0
+    done
+    return 1
+}
+check 'SN110T NFC controller' nfc_controller

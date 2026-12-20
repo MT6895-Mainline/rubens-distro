@@ -50,6 +50,17 @@ The camera section requires the full ISP graph with a CCD link. It checks the fo
 
 The NPU section checks the APUSYS character device, code and data IOMMUs, system DMA heap, and mailbox and watchdog interrupts. It leaves `/dev/apusys` unopened so an idle NPU stays asleep. For active command, memory reclamation and convolution tests, see the [MT6895 APUSYS selftests](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst).
 
+## NFC tag discovery
+
+The NXP SN110T is wired to I2C3 at address `0x28`. Linux registers it through `nxp_nci_i2c`. Run `sudo rubens-test wireless` to check registration without enabling the RF field. The diagnostic tool ships in `cust` and can be run directly.
+
+```sh
+/mnt/sysmod/glue/tools/rubens-nfc status
+sudo /mnt/sysmod/glue/tools/rubens-nfc scan --timeout 15
+```
+
+Hold a tag against the top of the phone's back. The scan reports the protocol and restores the previous power state on completion, timeout or Ctrl+C. The timeout defaults to 15 seconds and accepts 1–300 seconds. A timeout with no tag returns status 1. The tool does not read application data, print identifiers or write to the tag.
+
 ## Camera capture
 
 The [Rubens ISP pipeline](../docs/CAMERA.md) supplies NV12 video through PipeWire. Run `sudo rubens-test camera` for a read-only check that leaves the sensors off.
