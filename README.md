@@ -133,7 +133,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Compass | Working |
 | Ambient light | Working |
 | Step counter | Working |
-| Proximity | No IIO channel |
+| Proximity | Broken |
 
 ## Switching Between Orbital and GNOME
 
