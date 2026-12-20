@@ -31,7 +31,7 @@ args=$(cat boot/bootargs)
 [[ $(extcat boot/bootenv.txt) = "bootargs=$args" ]]
 extcat boot/extlinux/extlinux.conf > "$work/extlinux.conf"
 base=${BASE_BOOT_IMG:-boot/base/boot.img}
-if [[ -z ${BASE_BOOT_IMG:-} && ! -f $base ]]; then base=workspace/ref/k50-boot/base/boot.img; fi
+[[ -f $base ]] || { echo "Missing base boot image. Put it at boot/base/boot.img or set BASE_BOOT_IMG." >&2; exit 1; }
 python3 - "$base" "$args" "$work/extlinux.conf" <<'PY'
 from pathlib import Path
 import re, struct, sys, zlib

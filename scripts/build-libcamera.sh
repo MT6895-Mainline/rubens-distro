@@ -11,9 +11,6 @@ if [[ -n ${LIBCAMERA_CROSS_FILE:-} ]]; then
     cross=(--cross-file "$LIBCAMERA_CROSS_FILE")
 elif [[ $(uname -m) != aarch64 ]]; then
     sdk=$work
-    if [[ ! -f $sdk/clang-arm64.ini ]]; then
-        sdk=$PWD/../sirius-distro/workspace/build/libcamera
-    fi
     [[ -f $sdk/clang-arm64.ini ]] || { echo 'Set LIBCAMERA_CROSS_FILE to an arm64 Meson cross file.' >&2; exit 1; }
     cross=(--cross-file "$sdk/clang-arm64.ini")
     if [[ -x $sdk/venv/bin/meson ]]; then export PATH="$sdk/venv/bin:$PATH"; fi

@@ -25,9 +25,7 @@ DISTRO=$PWD
 OUT_DIR=$(realpath -m "${OUT_DIR:-$DISTRO/build}")
 SCRATCH=$(realpath -m "${SCRATCH:-$DISTRO/workspace/build}")
 if [[ -z ${RUBENS_BASE:-} ]]; then
-    if [[ -d $SCRATCH/base ]]; then RUBENS_BASE=$SCRATCH/base
-    elif [[ -d $DISTRO/../sirius-distro/workspace/build/base ]]; then RUBENS_BASE=$DISTRO/../sirius-distro/workspace/build/base
-    else RUBENS_BASE=$SCRATCH/base; fi
+    RUBENS_BASE=$SCRATCH/base
 fi
 RUBENS_BASE=$(realpath -m "$RUBENS_BASE")
 RUBENS_MIRROR=${RUBENS_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn}
@@ -84,19 +82,31 @@ cmd_boot() {
     OUT="$SCRATCH/uboot" IMG="$OUT_DIR/boot.img" uboot/rubens-build.sh
     fix_owner "$OUT_DIR/boot.img"
 }
-cmd_linux() {
+cmd_linux() (
     local ksrc=${KERNEL_SRC:-$DISTRO/kernel/linux}
-    if [[ ! -f $KERNEL_OUT/.config ]]; then
-        mkdir -p "$KERNEL_OUT"
-        make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 defconfig
-        "$ksrc/scripts/kconfig/merge_config.sh" -m -O "$KERNEL_OUT" \
-            "$KERNEL_OUT/.config" "$ksrc/arch/arm64/configs/rubens.config"
-        make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 olddefconfig
+    local kmake=(make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1)
+    local lockfd config
+    mkdir -p "$KERNEL_OUT"
+    # Keep the same Image, device tree and modules throughout packaging.
+    exec {lockfd}< "$KERNEL_OUT"
+    flock -x "$lockfd"
+
+    # Expand defconfig separately so only the Rubens configuration can
+    # populate include/config/auto.conf, even after a partial clean.
+    config=$(mktemp "$KERNEL_OUT/.config.rubens.XXXXXXXX")
+    trap 'rm -f -- "$config" "$config.old"' EXIT
+    export KCONFIG_CONFIG=.config
+    "${kmake[@]}" KCONFIG_CONFIG="$config" KCONFIG_AUTOCONFIG=/dev/null defconfig
+    KCONFIG_CONFIG=$config "$ksrc/scripts/kconfig/merge_config.sh" -m -Q -O "$KERNEL_OUT" \
+        "$config" "$ksrc/arch/arm64/configs/rubens.config"
+    # Kconfig preserves the timestamp of an unchanged .config.
+    "${kmake[@]}" KCONFIG_ALLCONFIG="$config" alldefconfig
+    "${kmake[@]}" -j"$(nproc)" Image dtbs modules
+    if [[ ${1:-} == sysmod ]]; then
+        package_sysmod
     fi
-    make -C "$ksrc" O="$KERNEL_OUT" ARCH=arm64 LLVM=1 -j"$(nproc)" Image dtbs modules
-}
-cmd_kernel() {
-    cmd_linux
+)
+package_sysmod() {
     python3 "$DISTRO/scripts/ensure-vaapi-cc.py"
     python3 kernel/build-kernel-img.py
     if [[ -n ${OUT:-} ]]; then fix_owner "$OUT" "${OUT%.img}.tar.xz"
@@ -159,8 +169,8 @@ case $target in
     libcamera|libspa-libcamera) bash scripts/build-libcamera.sh "$target" ;;
     npu-mt6895)
         RUBENS_REQUIRE_NPU=1 bash scripts/build-npu-mt6895.sh ;;
-    kernel|sysmod) cmd_kernel ;;
+    kernel|sysmod) cmd_linux sysmod ;;
     rootfs-gnome|rootfs-server) cmd_rootfs "${target#rootfs-}" ;;
-    all) cmd_initrd; cmd_boot; cmd_kernel; cmd_rootfs gnome; cmd_rootfs server ;;
+    all) cmd_initrd; cmd_boot; cmd_linux sysmod; cmd_rootfs gnome; cmd_rootfs server ;;
     clean) cmd_clean ;;
 esac

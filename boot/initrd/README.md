@@ -1,6 +1,6 @@
 # Rubens initrd
 
-`./build.sh initrd` builds a root-owned gzip/newc archive. The AArch64 static BusyBox 1.32, resize2fs, resize.f2fs and their shared libraries are taken from `sirius-distro/boot/initrd/initramfs` at `f7c3030`. Applet links are generated during packing. The initrd also embeds the verified early firmware and a copy of the default loader arguments.
+`./build.sh initrd` builds a root-owned gzip/newc archive. The AArch64 static BusyBox 1.32, resize2fs, resize.f2fs and their shared libraries are taken from the `boot/initrd/initramfs` directory of the earlier sirius-distro project at `f7c3030`. Applet links are generated during packing. The initrd also embeds the verified early firmware and a copy of the default loader arguments.
 
 PID 1 mounts devtmpfs, proc, sysfs and a tmpfs at /run. It mounts nvdata read-only with journal replay disabled, then moves the mount into userdata. Wi-Fi firmware links refer directly to the factory files under /mnt/rubens-nvdata/APCFG/APRDEB. Only Bluetooth needs a transformed six-byte file in the private /run tmpfs. Optional same-handset backups can fill missing entries after switch_root. [Paths and fallback behavior](../../firmware/README.md#factory-calibration-across-switch_root)
 
