@@ -338,6 +338,30 @@ def stage_npu_mt6895(glue, scratch, out_dir):
             units.write("mvpu-mt6895.socket sockets.target\n")
 
 
+def check_kernel_image(kernel, image):
+    source = Path(os.environ.get("KERNEL_SRC", DISTRO / "kernel/linux"))
+    release = (kernel / "include/config/kernel.release").read_text().strip()
+    expected = subprocess.check_output(
+        ["make", "-s", "--no-print-directory", "-C", source, f"O={kernel}",
+         "ARCH=arm64", "LLVM=1", "kernelrelease"], text=True).strip()
+    if release != expected:
+        raise ValueError(f"stale kernel build in {kernel}: found {release}, expected {expected}")
+    # Successive builds of a dirty tree can share the same kernel release.
+    header = (kernel / "include/generated/utsversion.h").read_text()
+    version = re.fullmatch(r'#define UTS_VERSION "(.+)"', header.strip())
+    if not version:
+        raise ValueError(f"invalid UTS_VERSION in {kernel}/include/generated/utsversion.h")
+    banner = rb"Linux version " + re.escape(release.encode()) + rb" [^\n\0]+ "
+    if not re.search(banner + re.escape(version[1].encode()) + rb"\n", image.read_bytes()):
+        raise ValueError(f"stale {image}: expected Linux {release} {version[1]}")
+
+    # .config can be newer than the last successful link.
+    embedded = subprocess.check_output([source / "scripts/extract-ikconfig", image])
+    if embedded != (kernel / ".config").read_bytes():
+        raise ValueError(f"stale {image}: embedded configuration differs from {kernel / '.config'}")
+    print(f"Packaging Linux {release} {version[1]} from {kernel}", flush=True)
+
+
 def stage_boot(stage, kernel, initrd, version):
     boot = stage / "boot"
     image = kernel / "arch/arm64/boot/Image"
@@ -346,6 +370,7 @@ def stage_boot(stage, kernel, initrd, version):
         f.seek(int.from_bytes(header[60:64], "little"))
         if header[56:60] != b"ARMd" or header[:2] != b"MZ" or f.read(4) != b"PE\0\0":
             raise ValueError(f"{image} must be an ARM64 EFI-stub kernel")
+    check_kernel_image(kernel, image)
     install(image, boot / "Image")
     install(kernel / "arch/arm64/boot/dts/mediatek" / DTB, boot / "dtb" / DTB)
     install(initrd, boot / "initrd.cpio.gz")
@@ -378,6 +403,8 @@ def stage_modules(stage, kernel):
         raise ValueError("Microtrust TEEI 400 is missing from modules.builtin")
     if "kernel/drivers/input/fingerprint/fpc/fpc1022_tee.ko" not in builtins:
         raise ValueError("FPC1022 TEE is missing from modules.builtin")
+    if "kernel/drivers/misc/mediatek/mt6895-adsp.ko" not in builtins:
+        raise ValueError("HiFi3 audio decoder is missing from modules.builtin")
 
     # Kbuild lists objects in link order. Ignore stale .ko files from previous configurations.
     order = (kernel / "modules.order").read_text().splitlines()
