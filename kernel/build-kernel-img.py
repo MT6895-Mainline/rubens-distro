@@ -236,7 +236,7 @@ def stage_camera(glue, work):
 
 
 def stage_npu_mt6895(glue, scratch, out_dir):
-    """System-level Neuron Runtime V2 daemon, client library and socket unit."""
+    """System-level NeuroPilot 6 daemon, optional bionic mvpud, client lib and socket units."""
     npu = out_dir / "npu-mt6895"
     headers = ("npu_mt6895.h", "npu_types.h")
     if not all((npu / name).is_file() for name in ("npud", *headers)):
@@ -246,7 +246,8 @@ def stage_npu_mt6895(glue, scratch, out_dir):
         return
     libexec = glue / "libexec/npu-mt6895"
     libexec.mkdir(parents=True, exist_ok=True)
-    for name in ("npud", "libapuwareutils_v2.mtk.so", "run-npud", "npu-cli", "test-npu"):
+    (libexec / "libapuwareutils_v2.mtk.so").unlink(missing_ok=True)
+    for name in ("npud", "run-npud", "npu-cli", "test-npu", "npu-neuropilot"):
         shutil.copy2(npu / name, libexec / name)
         (libexec / name).chmod(0o755)
     install(npu / "libnpu-mt6895.so", glue / "lib/libnpu-mt6895.so.1")
@@ -262,6 +263,15 @@ def stage_npu_mt6895(glue, scratch, out_dir):
         install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)
     with (glue / "units.enable").open("a") as units:
         units.write("npu-mt6895.socket sockets.target\n")
+    if (npu / "mvpud").is_file() and (npu / "run-mvpud").is_file():
+        for name in ("mvpud", "run-mvpud"):
+            shutil.copy2(npu / name, libexec / name)
+            (libexec / name).chmod(0o755)
+        for suffix in ("socket", "service"):
+            name = f"mvpu-mt6895.{suffix}"
+            install(DISTRO / "src/npu-mt6895/systemd" / name, glue / "units" / name)
+        with (glue / "units.enable").open("a") as units:
+            units.write("mvpu-mt6895.socket sockets.target\n")
 
 
 def stage_boot(stage, kernel, initrd, version):
