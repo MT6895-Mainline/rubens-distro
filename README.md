@@ -10,7 +10,7 @@ firmware/   device firmware
 rootfs/     Debian 13 (GNOME / Orbital Server) root filesystem build and packing scripts
 src/        Device components
 kernel/     sysmod image packing, verification scripts and the kernel submodule
-glue/       Device-coupled userspace layer (systemd units ...): packed into the cust partition
+glue/       Device-coupled userspace layer (systemd units ...)
 scripts/    Host-side helper scripts
 docs/       Documentation
 ```
