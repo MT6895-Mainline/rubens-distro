@@ -17,7 +17,7 @@ sudo systemctl start rubens-modem.service
 | 操作 | 命令 |
 | --- | --- |
 | 开启自启 | `sudo systemctl add-wants multi-user.target rubens-modem.service` |
-| 取消自启 | `sudo systemctl disable rubens-modem.service` |
+| 取消自启 | `sudo rm -f /etc/systemd/system/multi-user.target.wants/rubens-modem.service && sudo systemctl daemon-reload` |
 
 ## Server 版连接移动数据
 
