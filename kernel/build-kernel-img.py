@@ -239,7 +239,7 @@ def stage_npu_mt6895(glue, scratch, out_dir):
     """System-level NeuroPilot 6 daemon, optional bionic mvpud, client lib and socket units."""
     npu = out_dir / "npu-mt6895"
     headers = ("npu_mt6895.h", "npu_types.h")
-    if not all((npu / name).is_file() for name in ("npud", *headers)):
+    if not all((npu / name).is_file() for name in ("npud", "libnpu-mt6895.so.2", *headers)):
         env = {**os.environ, "SCRATCH": str(scratch), "OUT_DIR": str(out_dir)}
         run("bash", DISTRO / "scripts/build-npu-mt6895.sh", env=env)
     if not (npu / "npud").is_file():
@@ -250,11 +250,12 @@ def stage_npu_mt6895(glue, scratch, out_dir):
     for name in ("npud", "run-npud", "npu-cli", "test-npu", "npu-neuropilot"):
         shutil.copy2(npu / name, libexec / name)
         (libexec / name).chmod(0o755)
-    install(npu / "libnpu-mt6895.so", glue / "lib/libnpu-mt6895.so.1")
+    (glue / "lib/libnpu-mt6895.so.1").unlink(missing_ok=True)
+    install(npu / "libnpu-mt6895.so.2", glue / "lib/libnpu-mt6895.so.2")
     link = glue / "lib/libnpu-mt6895.so"
     if link.exists() or link.is_symlink():
         link.unlink()
-    link.symlink_to("libnpu-mt6895.so.1")
+    link.symlink_to("libnpu-mt6895.so.2")
     (glue / "include/npu_proto.h").unlink(missing_ok=True)
     for hdr in headers:
         install(npu / hdr, glue / "include" / hdr)

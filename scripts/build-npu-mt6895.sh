@@ -26,8 +26,9 @@ mkdir -p "$work" "$out"
 make -C src/npu-mt6895 BUILD_DIR="$(realpath -m "$work")" HOST_CC="$host_cc" all
 install -m755 "$work/npud" src/npu-mt6895/daemon/run-npud \
     "$work/npu-cli" "$work/test-npu" src/npu-mt6895/tools/npu-neuropilot "$out/"
-install -m644 "$work/libnpu-mt6895.so" "$work/libnpu-mt6895.a" \
+install -m644 "$work/libnpu-mt6895.so.2" "$work/libnpu-mt6895.a" \
     src/npu-mt6895/include/npu_mt6895.h src/npu-mt6895/include/npu_types.h "$out/"
+ln -sfn libnpu-mt6895.so.2 "$out/libnpu-mt6895.so"
 if [[ -n $ndk && -x $ndk/$tool ]]; then
     make -C src/npu-mt6895 BUILD_DIR="$(realpath -m "$work")" ANDROID_NDK_HOME="$ndk" mvpud
     install -m755 "$work/mvpud" src/npu-mt6895/daemon/run-mvpud "$out/"
