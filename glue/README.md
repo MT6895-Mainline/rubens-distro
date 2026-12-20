@@ -48,7 +48,7 @@ Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.s
 
 The camera section requires the full ISP graph with a CCD link. It checks the four sensor subdevices, CAMSV, cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
 
-The NPU section checks the APUSYS character device, code and data IOMMUs, system DMA heap, mailbox and watchdog interrupts, and the stock APU middleware and Neuron libraries. It leaves `/dev/apusys` unopened so an idle NPU stays asleep. For active command, memory reclamation and convolution tests, see the [MT6895 APUSYS selftests](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst).
+The NPU section checks the APUSYS character device, code and data IOMMUs, system DMA heap, and mailbox and watchdog interrupts. It leaves `/dev/apusys` unopened so an idle NPU stays asleep. For active command, memory reclamation and convolution tests, see the [MT6895 APUSYS selftests](../kernel/linux/tools/testing/selftests/mtk-apusys/README.rst).
 
 ## Camera capture
 

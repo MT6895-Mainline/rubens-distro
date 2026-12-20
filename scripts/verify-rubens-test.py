@@ -148,10 +148,6 @@ check {name} true
     (misc / "dev").write_text("1:3\n")  # /dev/null on Linux
     (work / "dev/apusys").symlink_to("/dev/null")
     (work / "dev/dma_heap/system").symlink_to("/dev/null")
-    vendor = work / "vendor/lib64"
-    vendor.mkdir(parents=True)
-    for lib in ("libapu_mdw.so", "libneuron_runtime.5.so"):
-        (vendor / lib).write_text("fixture")
     irqs = work / "interrupts"
     irqs.write_text(" 31: 0 0 GICv3 624 Level apu-mbox\n 72: 0 0 GICv3 571 Level apu-wdt\n")
     run("npu")
@@ -164,13 +160,11 @@ check {name} true
     data_link.unlink()
     data_link.symlink_to(m4u / "19010000.iommu")
     irqs.write_text(" 72: 0 1 GICv3 571 Level apu-wdt\n")
-    (vendor / "libneuron_runtime.5.so").unlink()
     output = run("npu", status=1)
     for label in ("APUSYS control device", "APU code IOMMU", "APU data IOMMU",
-                  "APU mailbox IRQ", "APU watchdog clear", "Vendor Neuron runtime"):
+                  "APU mailbox IRQ", "APU watchdog clear"):
         assert f"FAIL  {label}" in output, output
-    assert "OK    Vendor APU middleware" in output
-    print("PASS NPU registration, runtime power, DMA domains, interrupts and vendor libraries")
+    print("PASS NPU registration, runtime power, DMA domains and interrupts")
 
 
 if __name__ == "__main__":

@@ -34,14 +34,13 @@ Debian glibc 进程无法直接加载 Android bionic `.so`。sysmod 在 `/mnt/sy
 
 ### 示例
 
-启动一个只加载 Neuron 库的 bionic 服务（参考 [`src/npu-mt6895/daemon/run-npud`](../src/npu-mt6895/daemon/run-npud)）：
+启动一个仅加载指定原厂库的 bionic 服务：
 
 ```sh
 sudo /mnt/sysmod/glue/scripts/rubens-bionic-run \
-    --vendor-lib libapu_mdw.so \
-    --vendor-lib mt6895/libneuron_runtime.5.so \
+    --vendor-lib <libname>.so \
     --vendor-dir etc/camera \
-    --dev apusys --dev dma_heap \
+    --dev dma_heap \
     -- /path/to/bionic-prog --arg
 ```
 

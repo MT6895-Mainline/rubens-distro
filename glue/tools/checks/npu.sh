@@ -31,5 +31,3 @@ check 'APU data IOMMU' apu_iommu apu-data 19015000.iommu
 check 'APU system DMA heap' test -c /dev/dma_heap/system
 check 'APU mailbox IRQ' grep -Eq '[[:space:]]apu-mbox$' /proc/interrupts
 check 'APU watchdog clear' apu_watchdog
-check 'Vendor APU middleware' test -s /run/rubens-vendor/lib64/libapu_mdw.so
-check 'Vendor Neuron runtime' test -s /run/rubens-vendor/lib64/libneuron_runtime.5.so
