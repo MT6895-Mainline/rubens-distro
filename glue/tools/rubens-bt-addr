@@ -1,6 +1,0 @@
-#!/bin/sh
-# The kernel programs this little-endian bdaddr_t on controller bring-up.
-set -eu
-blob=/lib/firmware/mediatek/mt6895/BT_Addr
-[ -s "$blob" ] || { echo 'Factory BT address unavailable' >&2; exit 1; }
-od -An -N6 -tx1 "$blob" | awk 'NF != 6 {exit 1} {printf "%s:%s:%s:%s:%s:%s\n",$6,$5,$4,$3,$2,$1}'
