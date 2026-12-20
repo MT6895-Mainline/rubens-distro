@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import errno
 import fcntl
 import gzip
+import hashlib
+import hmac
 from http.client import HTTPException
 import json
 import os
@@ -93,6 +95,7 @@ class Asset:
     name: str
     size: int
     url: str = ""
+    sha256: str = ""
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,18 @@ def request(url):
     return urlopen(Request(url, headers={"User-Agent": PROGRAM}), timeout=30)
 
 
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def asset_sha256(asset):
+    """The SHA-256 from the GitHub API asset digest, or an empty string."""
+    digest = asset.get("digest")
+    if isinstance(digest, str) and digest.lower().startswith("sha256:") \
+            and SHA256.fullmatch(digest[7:].lower()):
+        return digest[7:].lower()
+    return ""
+
+
 def latest_release():
     with request(f"https://api.github.com/repos/{REPOSITORY}/releases/latest") as response:
         release = json.load(response)
@@ -190,7 +205,10 @@ def latest_release():
         name, size, url = asset["name"], asset["size"], asset["browser_download_url"]
         if not name.isprintable() or not url.startswith(f"https://github.com/{REPOSITORY}/releases/download/"):
             raise UpdateError("Invalid GitHub kernel image asset.")
-        return tag, Asset(name, size, url)
+        checksum = asset_sha256(asset)
+        if not checksum:
+            raise UpdateError(f"GitHub release {tag} has no API SHA-256 digest for {name}. Refusing to install.")
+        return tag, Asset(name, size, url, checksum)
     return tag, None
 
 
@@ -199,12 +217,14 @@ def download(asset, destination):
     started = time.monotonic()
     interactive = sys.stdout.isatty()
     decile = 0
+    digest = hashlib.sha256()
     with request(asset.url) as response, destination.open("wb") as output:
         while remaining:
             chunk = response.read(min(remaining, CHUNK_SIZE))
             if not chunk:
                 raise UpdateError("The kernel image download ended early.")
             output.write(chunk)
+            digest.update(chunk)
             remaining -= len(chunk)
             done = asset.size - remaining
             elapsed = time.monotonic() - started
@@ -218,6 +238,10 @@ def download(asset, destination):
             decile = done * 10 // asset.size
         if response.read(1):
             raise UpdateError("The kernel image download exceeded its expected size.")
+    if not hmac.compare_digest(digest.hexdigest(), asset.sha256):
+        destination.unlink()
+        raise UpdateError("SHA-256 mismatch: the downloaded file is corrupt or tampered with.")
+    print(f"SHA-256 verified: {asset.sha256}", flush=True)
     if interactive:
         print(flush=True)
 
