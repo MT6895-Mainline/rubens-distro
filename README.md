@@ -113,6 +113,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Wi-Fi | Working | |
 | Modem | Untested | No `/dev/wwan*` or `/dev/ccci*` |
 | GPS/GNSS | Working | |
+| NFC | Working | |
 | IR TX | Working | |
 | Camera | Working | |
 | TEE  | Working | Microtrust ISEE |
@@ -145,22 +146,16 @@ sudo systemctl set-default graphical.target       # Restore booting into the GNO
 
 ## In-House Services and Tools
 
-At boot, systemd-tmpfiles links the [device commands](glue/tmpfiles.d/rubens-commands.conf) from `/mnt/sysmod/glue/scripts/` and `/mnt/sysmod/glue/tools/` into `/usr/local/bin`. Updating `cust` is enough to add new commands.
-
-Choose one of the alternatives separated by `|`.
+The [device tools](glue/README.md) ship with `cust`. The `|` symbol separates alternatives.
 
 ```text
-sudo rubens-test                         # Read-only hardware and service checks in parallel
-rubens-test --list                       # List available sections
-sudo rubens-test npu                     # Check APUSYS and vendor libraries without waking the NPU
-sudo rubens-test camera video            # Run only camera and video checks
-rubens-charge status                     # Show the current charge thresholds
-sudo rubens-charge enable|disable        # Toggle the charge limit (default stop 80%, resume 75%)
+sudo rubens-test [--list|SECTION ...]    # List sections or run checks (all by default)
+sudo rubens-charge status|enable|disable # Stop at 80%, resume at 75% by default
+sudo rubens-wifi-add SSID [PASSWORD]     # Connect and save a Wi-Fi network
 sudo rubens-wifi-auto on|off|status      # Wi-Fi reconnect watchdog (every 5 minutes)
-sudo rubens-wifi-add SSID [PASSWORD]     # Connect and save the Wi-Fi configuration
-sudo rubens-zram start|stop|status       # Control zram swap for the current boot
-sudo rubens-screen on|off|toggle|status  # Control the L11A backlight
-sudo safe-reboot                         # Sync and reboot through systemd to apply any staged update
+sudo rubens-zram start|stop|status       # Manage zram swap
+sudo rubens-screen on|off|toggle|status  # Control the backlight
+sudo safe-reboot                         # Reboot and apply staged updates
 ```
 
 ## Building
@@ -175,6 +170,7 @@ Thanks to the following projects and materials:
 - device tree for Redmi K50 (rubens): <https://github.com/Redmi-K50/device_xiaomi_rubens> , based on <https://github.com/wbs306/device_xiaomi_xaga>
 - kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux> (branch `mt6895-xiaomi-rubens-rolling`)
 - MT6895 initramfs (early boot / `nvdata` reference): <https://github.com/MT6895-Mainline/initramfs>
+- K50 Debian reference image (ALSA UCM2 configuration): <https://github.com/rubens-mt6895-mainline>
 
 ### Other upstream dependencies
 
