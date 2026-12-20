@@ -42,6 +42,20 @@ Orbital's root service takes a low-level logind `handle-power-key` block inhibit
 
 The Orbital binary and MIT license come from Sirius' server package. Its documented source fork is 57UU/Orbital, branch `sirius/auto-screen-off`; the reference source checkout was at `0ddc65cfbe24bf3583edbb832a32195f8106b1a8`. To rebuild, use an arm64 trixie environment with cmake, g++, qt6-base-dev, qt6-declarative-dev, libgl-dev, libegl-dev and libdrm-dev. Build with `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build` and install the resulting ELF in `rootfs/orbital-pkg/Orbital`. [Orbital source](https://github.com/57UU/Orbital)
 
+## Manual suspend
+
+Run `sudo systemctl suspend` to enter `s2idle`. The GNOME idle timeout and power-key shortcut still control the display. Hibernation and hybrid sleep remain masked. The handset has no registered RTC wake alarm, so keep a physical wake source available.
+
+For a regression test, record the boot ID and counters below, suspend for at least 40 seconds to cover the 31-second watchdog timeout, then change the USB power connection. Reconnect over SSH and repeat the checks.
+
+```sh
+cat /proc/sys/kernel/random/boot_id /sys/power/mem_sleep
+sudo cat /sys/kernel/debug/suspend_stats /sys/kernel/debug/sleep_time
+sudo journalctl -b -u systemd-suspend.service --no-pager -n 12
+```
+
+The boot ID should stay the same. Check that `success` increases, the sleep histogram records the elapsed interval, and all failure counters stay unchanged. Check `failed_resume_noirq` even when systemd reports success. Verify that the SoC temperature readings continue to update after resume.
+
 ## Verification
 
 Run `scripts/verify-rootfs.sh` after building the initrd to stage both flavors, check target defaults, aliases and unit dependencies, and exercise the launcher arguments. The script also runs `systemd-analyze verify` where Unix credential sockets are available. On the build host, the packer checks the packed initrd's executable F2FS resizer, kernel config and root fstab, copies the tree with its Linux ownership and metadata, runs `fsck.f2fs -f`, verifies the label and publishes the sparse image after conversion succeeds.

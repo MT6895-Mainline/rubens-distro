@@ -120,7 +120,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Fingerprint | Working | |
 | SIM tray | Working | |
 | Video codec | Working |  V4L2 and VCP |
-| Sleep | Broken | |
+| Sleep | Working | [Manual suspend](docs/ROOTFS.md#manual-suspend), s2idle only. |
 
 ### Sensors
 

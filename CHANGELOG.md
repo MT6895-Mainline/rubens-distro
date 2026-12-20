@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Redmi K50 支持通过 `sudo systemctl suspend` 手动挂起到 `s2idle`。修复 USB 网卡阻止挂起、看门狗在挂起期间继续计时、唤醒后温度读数停止更新和 Type-C 中断告警。GNOME 默认仍只自动熄屏。
 - 修复 `sudo reboot bootloader` 只能普通重启的问题。Rubens 设备树现按原厂约定设置重启标志，已在 Redmi K50 真机上确认可进入原厂 LK fastboot。
 - U-Boot 更新了稀疏镜像写入流程。MTU3 在断开 USB 前等待发送队列排空，UFS 在读取查询结果后对整个描述符数据段执行缓存失效操作。
 - 将 zram 和 LZ4 压缩编入内核。`rubens-zram.service` 在启动时按内存容量的 50% 配置交换空间，真机已启用约 3.6 GiB。
