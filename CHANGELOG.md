@@ -6,6 +6,9 @@
 - ACP 时钟随 VCORE 档位调整，GPU 高负载时自动提高 DRAM 最低频率。
 - 修复窗口移动和屏幕渐暗时出现的错色、碎块，保留 AFBC 显示压缩。
 - 修复 GPU 时间戳停止计数的问题，Vulkan 时间戳查询现可正常计时。
+- 随镜像提供 Mali-G610 固件，CSF 接口从 1.1.0 升至 1.5.0，修复 Vulkan 渲染时触发 `CS_INSTR_INVALID` 的问题。
+- Wi-Fi、蓝牙及配套 MCU 固件更新至 2025-12-08 版，沿用 K50 原厂配置和校准数据。
+- 更新无线监管数据库及签名至 `wireless-regdb` 2026.09.03。
 - GStreamer 播放 44.1/48 kHz 双声道 MP3 和 AAC-LC 时优先使用 MT6895 HiFi3 解码。PCM 仍由 PipeWire 混音和输出，硬件不可用时回退到软件解码。
 - 接入 Redmi K50 的 NXP SN110T NFC 控制器，真机已验证 ISO 14443-A 卡片识别。
 - Redmi K50 支持通过 `sudo systemctl suspend` 手动挂起到 `s2idle`。修复 USB 网卡阻止挂起、看门狗在挂起期间继续计时、唤醒后温度读数停止更新和 Type-C 中断告警。GNOME 默认仍只自动熄屏。
@@ -20,7 +23,7 @@
 - 放大 K50 上的 Orbital 服务器面板。启动时释放 USB 串口设备，使 USB 网络可以绑定控制器。
 - Debian 13 GNOME 版和 Orbital 服务器版的 userdata 均构建为稀疏 F2FS 镜像，共用同一份 sysmod 和 USB SSH 地址。
 - 默认从 cust 启动 Linux，从带版本号的 sysmod 镜像加载 initrd、固件和设备服务。
-- 从只读挂载的 nvdata 直接读取每台手机的 Wi-Fi 校准数据。镜像包含配套的 HyperOS 无线固件、K50 振动波形库和 ST 触摸屏测试阈值。启动时自动扩展 userdata 文件系统。
+- 从只读挂载的 nvdata 读取每台手机的 Wi-Fi 校准数据，从 vendor 读取 K50 振动波形。镜像包含 ST 触摸屏测试阈值。启动时自动扩展 userdata 文件系统。
 - 新增 K50 的扬声器、耳机和麦克风音频路由。内置 L11A 面板驱动提供亮度控制。
 
 ## 0.1

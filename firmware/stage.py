@@ -2,14 +2,28 @@
 """Stage the Rubens firmware tree from repository files and stock partition links."""
 import argparse
 import hashlib
+import lzma
 import os
 from pathlib import Path
 import sys
+import tarfile
 from tempfile import NamedTemporaryFile
 
 HERE = Path(__file__).resolve().parent
 NVDATA = Path("/mnt/rubens-nvdata/APCFG/APRDEB")
 RUNTIME = Path("/run/rubens-nvdata")
+
+
+def read_payload(source, name, origin):
+    if not origin.endswith(".tar.xz"):
+        return (HERE / source / name).read_bytes()
+
+    with tarfile.open(HERE / source / origin, "r:xz") as archive:
+        members = archive.getmembers()
+        if len(members) != 1 or members[0].name != name or not members[0].isfile():
+            raise ValueError(f"{origin} must contain only the regular file {name}")
+        with archive.extractfile(members[0]) as firmware:
+            return firmware.read()
 
 
 def install(path, data):
@@ -58,11 +72,17 @@ def main():
         elif source == "vendor":
             stock_links[name] = Path("/run/rubens-vendor/firmware") / origin
         else:
-            data = (HERE / source / name).read_bytes()
+            data = read_payload(source, name, origin)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError(f"SHA-256 mismatch for {source}/{name}")
             payload[dest / name] = data
+    licences = {
+        "LICENCE.mali_csffw": (HERE / "linux-firmware/LICENCE.mali_csffw").read_bytes(),
+        "LICENSE.wireless-regdb": (HERE / "wireless-regdb/LICENSE").read_bytes(),
+    }
     # Verify the entire inventory before replacing any previously good file.
+    for name, data in licences.items():
+        install(dest / name, data)
     for path, data in payload.items():
         install(path, data)
     for name, target in stock_links.items():
@@ -70,7 +90,6 @@ def main():
         link.parent.mkdir(parents=True, exist_ok=True)
         link.unlink(missing_ok=True)
         link.symlink_to(target)
-    install(dest / "LICENSE.wireless-regdb", (HERE / "wireless-regdb/LICENSE").read_bytes())
     stage_links(dest)
     print(f"{len(payload)} firmware files staged")
 
@@ -78,5 +97,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, tarfile.TarError, lzma.LZMAError, EOFError) as error:
         sys.exit(f"stage: {error}")
