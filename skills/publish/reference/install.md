@@ -51,4 +51,4 @@ fastboot flash userdata debian-trixie-rubens-<flavor>-<YYYYMMDD>.simg
 fastboot reboot
 ```
 
-默认登录账号为 `rubens`，密码为 `1234`，首次登录后请及时修改。
+默认登录账号为 `rubens`，密码为 `1234`，请及时修改。首次开机会自动扩容userdata分区，请耐心等待。
