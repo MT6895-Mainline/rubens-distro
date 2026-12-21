@@ -155,7 +155,6 @@ sudo rubens-charge status|enable|disable # Stop at 80%, resume at 75% by default
 sudo rubens-wifi-add SSID [PASSWORD]     # Connect and save a Wi-Fi network
 sudo rubens-wifi-auto on|off|status      # Wi-Fi reconnect watchdog (every 5 minutes)
 sudo rubens-zram start|stop|status       # Manage zram swap
-sudo rubens-screen on|off|toggle|status  # Control the backlight
 sudo safe-reboot                         # Reboot and apply staged updates
 ```
 
