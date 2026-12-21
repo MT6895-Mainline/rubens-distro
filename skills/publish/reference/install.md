@@ -33,11 +33,11 @@ fastboot flash cust kernel-<版本>.img && fastboot reboot
 ### 全新安装
 
 全新安装需要以下文件：
-- [boot.img](https://github.com/MT6895-Mainline/rubens-distro/releases/download/v<版本>/boot.img)
+- [boot.img](https://github.com/MT6895-Mainline/rubens-distro/releases/download/v1.0/boot.img)
 - `kernel-<版本>.img`
 - 任选一个 rootfs：
-  - GNOME：`debian-trixie-rubens-gnome-<YYYYMMDD>.simg`
-  - Server：`debian-trixie-rubens-server-<YYYYMMDD>.simg`
+  - GNOME：[debian-trixie-rubens-gnome-20261221.simg.7z](https://github.com/MT6895-Mainline/rubens-distro/releases/download/v1.0/debian-trixie-rubens-gnome-20261221.simg.7z)
+  - Server：[debian-trixie-rubens-server-20261221.simg.7z](https://github.com/MT6895-Mainline/rubens-distro/releases/download/v1.0/debian-trixie-rubens-server-20261221.simg.7z)
 
 > [!WARNING]
 > 刷写 `userdata` 会**清空用户数据**，请提前备份。同时也建议备份原厂校准/基带分区（`persist`、`nvram`、`nvdata`、`modem`、`expdb`）。
