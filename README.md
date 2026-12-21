@@ -17,11 +17,11 @@ docs/       Documentation
 
 ## Partitions and Image Formats
 
-| Partition | Linux device node | Artifact |
-| --- | --- | --- |
-| `boot` | `/dev/disk/by-partlabel/boot_a` or `/dev/disk/by-partlabel/boot_b` | `build/boot.img` (U-Boot) |
-| `cust` | `/dev/disk/by-partlabel/cust` | `build/kernel-<version>.img` |
-| `userdata` | `/dev/disk/by-partlabel/userdata` | `build/debian-trixie-rubens-<flavor>-<YYYYMMDD>.simg` |
+| Partition | Artifact |
+| --- --- | |
+| `boot` | `build/boot.img` (U-Boot) |
+| `cust` | `build/kernel-<version>.img` |
+| `userdata` | `build/debian-trixie-rubens-<flavor>-<YYYYMMDD>.simg` |
 
 ### Why Choose `cust`
 
@@ -33,11 +33,11 @@ Keeping system files here lets you update without wiping `userdata`, and you can
 
 At runtime the system depends on the following stock partitions **read-only** (their original data must be kept):
 
-| Stock partition                   | Purpose                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `super` (`vendor_a` / `vendor_b`) | Mounted read-only by `rubens-vendor-firmware.service`; provides stock firmware for Wi-Fi / Bluetooth / connectivity subsystem, GPU, haptics, amplifier, etc. ([firmware notes](firmware/README.md)) |
-| `vcp_a` / `vcp_b`                | Read read-only by `rubens-vendor-firmware.service`; provides the VCP video codec firmware                |
-| `nvdata` (`/dev/disk/by-partlabel/nvdata`)           | Mounted read-only by initrd; provides factory Wi-Fi calibration and the Bluetooth MAC address             |
+| Stock partition | Purpose |
+| --- | --- |
+| `super` (`vendor`) | provides stock firmware for Wi-Fi / Bluetooth / connectivity subsystem, GPU, haptics, amplifier, etc. ([firmware notes](firmware/README.md)) |
+| `vcp` | Read read-only by `rubens-vendor-firmware.service`; provides the VCP video codec firmware |
+| `nvdata` | provides factory Wi-Fi calibration and the Bluetooth MAC address |
 
 > [!WARNING]
 > Flashing `userdata` erases all data on that partition. Also back up the factory calibration/baseband partitions beforehand, just in case (`persist`, `nvram`, `nvdata`, `modem`, `expdb`).
