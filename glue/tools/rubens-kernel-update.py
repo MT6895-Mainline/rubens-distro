@@ -547,15 +547,16 @@ def display_size(size):
 
 def main(args):
     global use_proxy
-    usage = f"Usage: sudo {PROGRAM} [-p] [-f FILE | FILE]"
+    usage = f"Usage: sudo {PROGRAM} [-p] [-y] [-f FILE | FILE]"
     filename = None
     if args in (["-h"], ["--help"]):
         print(usage)
         print("Without FILE, check the latest GitHub release. FILE can be an ext4 image or a tar archive.")
         print(f"-p downloads through the GitHub proxy {GH_PROXY}")
+        print("-y skips confirmation and reboots immediately after staging the update.")
         return 0
-    rest = [arg for arg in args if arg != "-p"]
-    use_proxy = len(rest) != len(args)
+    use_proxy = "-p" in args
+    rest = [arg for arg in args if arg not in ("-p", "-y")]
     if len(rest) == 1 and rest[0] and not rest[0].startswith("-"):
         filename = rest[0]  # Legacy positional form.
     elif len(rest) == 2 and rest[0] == "-f" and rest[1]:
@@ -594,7 +595,7 @@ def main(args):
     if type(asset.size) is not int or asset.size <= 0:
         raise UpdateError("Invalid kernel update file size.")
     print(f"File: {asset.name} ({display_size(asset.size)})")
-    choice = confirm()
+    choice = "y" if "-y" in args else confirm()
     if choice != "n":
         prepare_update(source, asset, suffix, tag, choice)
     return 0

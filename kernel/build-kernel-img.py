@@ -73,8 +73,8 @@ def cache_dir_for(work: Path, name: str) -> Path:
     return work.parent / "sysmod-cache" / name
 
 
-def cache_key(sources, extra: str = ""):
-    """Compute a cache stamp for clean git sources + extra build key."""
+def cache_key(sources, extra: str = "", *, files=()):
+    """Combine clean submodule revisions, build options and local input files."""
     if os.environ.get("FORCE_BUILD") == "1":
         return None
     stamps = {}
@@ -83,8 +83,11 @@ def cache_key(sources, extra: str = ""):
         if st is None or st["dirty"]:
             return None
         stamps[str(src.relative_to(DISTRO))] = st["commit"]
-    digest = hashlib.sha256(extra.encode()).hexdigest()[:16] if extra else ""
-    return {"sources": stamps, "key": digest}
+    digest = hashlib.sha256(extra.encode())
+    for path in sorted(files):
+        digest.update(b"\0" + os.fsencode(path) + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return {"sources": stamps, "key": digest.hexdigest()[:16]}
 
 
 def cache_hit(cache: Path, expected, required) -> bool:
@@ -104,6 +107,7 @@ def cache_hit(cache: Path, expected, required) -> bool:
 
 def cache_save(cache: Path, expected):
     if expected is None:
+        (cache / ".stamp").unlink(missing_ok=True)
         return
     cache.mkdir(parents=True, exist_ok=True)
     (cache / ".stamp").write_text(json.dumps(expected, sort_keys=True) + "\n")
@@ -214,7 +218,7 @@ def arm64_cross_file(work):
     cross = work.parent / "sysmod-cache/arm64.ini"
     cross.parent.mkdir(parents=True, exist_ok=True)
     cross.write_text(f"""[binaries]
-c = '{work.parent / "vaapi-cc"}'
+c = {shlex.split(arm64_cc(work))!r}
 cpp = ['clang++', '--target=aarch64-linux-gnu', '--sysroot={sdk}']
 ar = 'aarch64-linux-gnu-ar'
 strip = 'aarch64-linux-gnu-strip'
@@ -235,6 +239,18 @@ pkg_config_libdir = ['{sdk}/usr/lib/aarch64-linux-gnu/pkgconfig', '{sdk}/usr/sha
     return cross
 
 
+def meson_config(work, source, cross_env, *options):
+    args = ["--buildtype=release", "--wrap-mode=nodownload", *options]
+    files = []
+    if platform.machine() not in ("aarch64", "arm64"):
+        cross = Path(cross_env) if cross_env else arm64_cross_file(work)
+        args.extend(["--cross-file", str(cross)])
+        if cross.is_file():
+            files.append(cross)
+    config = json.dumps([platform.machine(), arm64_cc(work), os.environ.get("CC"), args])
+    return cache_key([source], extra=config, files=files), args
+
+
 def stage_libfprint(glue, work):
     source = DISTRO / "src/libfprint"
     if not (source / "libfprint/drivers/fpc1022/fpc1022.c").is_file():
@@ -243,18 +259,15 @@ def stage_libfprint(glue, work):
     cross_env = os.environ.get("FPRINT_CROSS_FILE", "")
     cache = cache_dir_for(work, "libfprint")
     out = cache / "out"
-    key = cache_key([source], extra=f"cross={cross_env};arch={platform.machine()};cc={arm64_cc(work)}")
+    key, args = meson_config(
+        work, source, cross_env, "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false",
+        "-Dgtk-examples=false", "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
     if cache_hit(cache, key, (lib,)):
         print(f"[cache hit] libfprint ({cache_label(key)})")
     else:
-        build = cache / "build"
-        cross = []
-        if platform.machine() not in ("aarch64", "arm64"):
-            cross = ["--cross-file", cross_env or arm64_cross_file(work)]
-        if not (build / "build.ninja").is_file():
-            run("meson", "setup", build, source, *cross, "--buildtype=release", "--wrap-mode=nodownload",
-                "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false", "-Dgtk-examples=false",
-                "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
+        # Meson remembers the toolchain in its build directory. Cache only the outputs.
+        build = work / "libfprint-build"
+        run("meson", "setup", build, source, *args)
         run("meson", "compile", "-C", build, "fprint-2:shared_library")
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True, exist_ok=True)
@@ -371,22 +384,18 @@ def stage_modem(glue, work, kernel):
     policy_names = ("org.freedesktop.ModemManager1.conf", "org.freedesktop.ModemManager1.policy")
     cache = cache_dir_for(work, "modemmanager-mtk-soc")
     out = cache / "out"
-    key = cache_key([mm], extra=f"cross={cross_env};arch={platform.machine()};cc={arm64_cc(work)}")
+    key, args = meson_config(
+        work, mm, cross_env, "--prefix=" + prefix, "--libdir=lib", "--sysconfdir=etc", "--datadir=share",
+        "-Dstrip=true", "-Dudevdir=/usr/lib/udev", "-Ddbus_policy_dir=/etc/dbus-1/system.d",
+        "-Dsystemdsystemunitdir=no", "-Dsystemd_journal=true", "-Dsystemd_suspend_resume=true",
+        "-Dauto_features=disabled", "-Dplugin_mtk_soc=enabled", "-Dplugin_generic=enabled",
+        "-Dqmi=false", "-Dqrtr=false", "-Dmbim=false", "-Dintrospection=false", "-Dvapi=false",
+        "-Dman=false", "-Dgtk_doc=false", "-Dbash_completion=false", "-Dexamples=false")
     if cache_hit(cache, key, (*bin_paths, *policy_names)):
         print(f"[cache hit] modemmanager-mtk-soc ({cache_label(key)})")
     else:
-        build = cache / "build"
-        cross = []
-        if platform.machine() not in ("aarch64", "arm64"):
-            cross = ["--cross-file", cross_env or arm64_cross_file(work)]
-        if not (build / "build.ninja").is_file():
-            run("meson", "setup", build, mm, *cross, "--buildtype=release", "--wrap-mode=nodownload",
-                "--prefix=" + prefix, "--libdir=lib", "--sysconfdir=etc", "--datadir=share",
-                "-Dstrip=true", "-Dudevdir=/usr/lib/udev", "-Ddbus_policy_dir=/etc/dbus-1/system.d",
-                "-Dsystemdsystemunitdir=no", "-Dsystemd_journal=true", "-Dsystemd_suspend_resume=true",
-                "-Dauto_features=disabled", "-Dplugin_mtk_soc=enabled", "-Dplugin_generic=enabled",
-                "-Dqmi=false", "-Dqrtr=false", "-Dmbim=false", "-Dintrospection=false", "-Dvapi=false",
-                "-Dman=false", "-Dgtk_doc=false", "-Dbash_completion=false", "-Dexamples=false")
+        build = work / "modemmanager-build"
+        run("meson", "setup", build, mm, *args)
         run("meson", "compile", "-C", build, "-j", str(min(os.cpu_count() or 1, 16)))
         stage = work / "mm-install"
         run("meson", "install", "--no-rebuild", "-C", build, "--destdir", stage)
@@ -422,12 +431,15 @@ def stage_camera(glue, work):
     cross_env = os.environ.get("LIBCAMERA_CROSS_FILE", "")
     cache = cache_dir_for(work, "libcamera")
     out = cache / "out"
-    key = cache_key([source], extra=f"cross={cross_env};arch={platform.machine()}")
+    script = DISTRO / "scripts/build-libcamera.sh"
+    spa = DISTRO / "src/libspa-libcamera"
+    inputs = [script, *(path for path in spa.rglob("*") if path.is_file())]
+    key = cache_key([source], extra=f"cross={cross_env};arch={platform.machine()}", files=inputs)
     if cache_hit(cache, key, required):
         print(f"[cache hit] libcamera ({cache_label(key)})")
     else:
         prefix = work / "camera-install"
-        run("bash", DISTRO / "scripts/build-libcamera.sh", "sysmod", cwd=DISTRO,
+        run("bash", script, "sysmod", cwd=DISTRO,
             env={**os.environ, "SCRATCH": str(work.parent), "OUT_DIR": str(prefix)})
         shutil.rmtree(out, ignore_errors=True)
         for name in cam_libs:

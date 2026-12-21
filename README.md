@@ -18,7 +18,7 @@ docs/       Documentation
 ## Partitions and Image Formats
 
 | Partition | Artifact |
-| --- --- | |
+| --- | --- |
 | `boot` | `build/boot.img` (U-Boot) |
 | `cust` | `build/kernel-<version>.img` |
 | `userdata` | `build/debian-trixie-rubens-<flavor>-<YYYYMMDD>.simg` |
@@ -85,7 +85,7 @@ sudo rubens-kernel-update.py
 sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 ```
 
-更新器会校验并暂存镜像，在系统关机时完成写入。
+更新器会校验并暂存镜像，在系统关机时完成写入。`-y` 跳过确认，**暂存成功后立即重启**。
 
 ## Status
 
