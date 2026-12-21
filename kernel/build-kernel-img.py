@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Build the Rubens cust filesystem and its single-image release archive."""
+import hashlib
+import json
 import locale
 import os
 from pathlib import Path
@@ -51,6 +53,72 @@ def install(source, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, dest)
     dest.chmod(0o644)
+
+
+def git_stamp(path: Path):
+    """Return {'commit': sha, 'dirty': bool} for a git worktree, or None."""
+    try:
+        commit = subprocess.check_output(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL, text=True).strip()
+        status = subprocess.check_output(
+            ["git", "-C", str(path), "status", "--porcelain"],
+            stderr=subprocess.DEVNULL, text=True).strip()
+        return {"commit": commit, "dirty": bool(status)}
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def cache_dir_for(work: Path, name: str) -> Path:
+    return work.parent / "sysmod-cache" / name
+
+
+def cache_key(sources, extra: str = ""):
+    """Compute a cache stamp for clean git sources + extra build key."""
+    if os.environ.get("FORCE_BUILD") == "1":
+        return None
+    stamps = {}
+    for src in sources:
+        st = git_stamp(src)
+        if st is None or st["dirty"]:
+            return None
+        stamps[str(src.relative_to(DISTRO))] = st["commit"]
+    digest = hashlib.sha256(extra.encode()).hexdigest()[:16] if extra else ""
+    return {"sources": stamps, "key": digest}
+
+
+def cache_hit(cache: Path, expected, required) -> bool:
+    if expected is None:
+        return False
+    stamp = cache / ".stamp"
+    out = cache / "out"
+    if not stamp.is_file() or not out.is_dir():
+        return False
+    if any(not (out / rel).exists() for rel in required):
+        return False
+    try:
+        return json.loads(stamp.read_text()) == expected
+    except (OSError, ValueError):
+        return False
+
+
+def cache_save(cache: Path, expected):
+    if expected is None:
+        return
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / ".stamp").write_text(json.dumps(expected, sort_keys=True) + "\n")
+
+
+def cache_label(expected) -> str:
+    return ",".join(f"{Path(k).name}@{v[:7]}" for k, v in expected["sources"].items())
+
+
+def sync_file(source: Path, dest: Path):
+    """Copy source to dest only when missing or content changed (preserves mtime)."""
+    if dest.is_file() and dest.read_bytes() == source.read_bytes():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, dest)
 
 
 def arm64_cc(work):
@@ -105,25 +173,38 @@ def stage_teed(glue, work):
     source = DISTRO / "src/teed-mt6895"
     if not (source / "CMakeLists.txt").is_file():
         raise ValueError("initialize src/teed-mt6895 with git submodule update --init src/teed-mt6895")
-    build = work / "teed-build"
-    prefix = work / "teed-install"
-    run("cmake", "-S", source, "-B", build,
-        "-DCMAKE_SYSTEM_NAME=Linux", "-DCMAKE_SYSTEM_PROCESSOR=aarch64",
-        "-DCMAKE_INSTALL_PREFIX=/mnt/sysmod/glue", "-DCMAKE_INSTALL_BINDIR=libexec",
-        "-DTEED_DATA_DIR=/var/lib/rubens-isee/vendor/thh",
-        "-DTEED_PERSIST_DIR=/var/lib/rubens-isee/persist",
-        env={**os.environ, "CC": arm64_cc(work)})
-    run("cmake", "--build", build, "--parallel")
-    run("cmake", "--install", build, "--prefix", prefix)
+    cc = arm64_cc(work)
+    cache = cache_dir_for(work, "teed-mt6895")
+    out = cache / "out"
+    key = cache_key([source], extra=f"cc={cc}")
+    if cache_hit(cache, key, ("libexec/teed", "share/thh")):
+        print(f"[cache hit] teed-mt6895 ({cache_label(key)})")
+    else:
+        build = cache / "build"
+        prefix = work / "teed-install"
+        run("cmake", "-S", source, "-B", build,
+            "-DCMAKE_SYSTEM_NAME=Linux", "-DCMAKE_SYSTEM_PROCESSOR=aarch64",
+            "-DCMAKE_INSTALL_PREFIX=/mnt/sysmod/glue", "-DCMAKE_INSTALL_BINDIR=libexec",
+            "-DTEED_DATA_DIR=/var/lib/rubens-isee/vendor/thh",
+            "-DTEED_PERSIST_DIR=/var/lib/rubens-isee/persist",
+            env={**os.environ, "CC": cc})
+        run("cmake", "--build", build, "--parallel")
+        run("cmake", "--install", build, "--prefix", prefix)
+        shutil.rmtree(out, ignore_errors=True)
+        (out / "libexec").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(prefix / "libexec/teed", out / "libexec/teed")
+        shutil.copytree(prefix / "share/thh", out / "share/thh")
+        cache_save(cache, key)
     # Glue provides the Rubens unit. Only install the daemon and its trusted applications.
     (glue / "libexec").mkdir(exist_ok=True)
-    shutil.copy2(prefix / "libexec/teed", glue / "libexec/teed")
-    shutil.copytree(prefix / "share/thh", glue / "share/thh")
+    shutil.copy2(out / "libexec/teed", glue / "libexec/teed")
+    shutil.copytree(out / "share/thh", glue / "share/thh")
 
 
 def arm64_cross_file(work):
     sdk = work.parent / "vaapi-sysroot"
-    cross = work / "arm64.ini"
+    cross = work.parent / "sysmod-cache/arm64.ini"
+    cross.parent.mkdir(parents=True, exist_ok=True)
     cross.write_text(f"""[binaries]
 c = '{work.parent / "vaapi-cc"}'
 cpp = ['clang++', '--target=aarch64-linux-gnu', '--sysroot={sdk}']
@@ -150,30 +231,53 @@ def stage_libfprint(glue, work):
     source = DISTRO / "src/libfprint"
     if not (source / "libfprint/drivers/fpc1022/fpc1022.c").is_file():
         raise ValueError("initialize the FPC driver with git submodule update --init src/libfprint")
-    build = work / "libfprint-build"
-    cross = []
-    if platform.machine() not in ("aarch64", "arm64"):
-        cross = ["--cross-file", os.environ.get("FPRINT_CROSS_FILE") or arm64_cross_file(work)]
-    run("meson", "setup", build, source, *cross, "--buildtype=release", "--wrap-mode=nodownload",
-        "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false", "-Dgtk-examples=false",
-        "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
-    run("meson", "compile", "-C", build, "fprint-2:shared_library")
     lib = "libfprint-2.so.2"
-    install(build / "libfprint" / lib, glue / "libexec/fprint" / lib)
+    cross_env = os.environ.get("FPRINT_CROSS_FILE", "")
+    cache = cache_dir_for(work, "libfprint")
+    out = cache / "out"
+    key = cache_key([source], extra=f"cross={cross_env};arch={platform.machine()};cc={arm64_cc(work)}")
+    if cache_hit(cache, key, (lib,)):
+        print(f"[cache hit] libfprint ({cache_label(key)})")
+    else:
+        build = cache / "build"
+        cross = []
+        if platform.machine() not in ("aarch64", "arm64"):
+            cross = ["--cross-file", cross_env or arm64_cross_file(work)]
+        if not (build / "build.ninja").is_file():
+            run("meson", "setup", build, source, *cross, "--buildtype=release", "--wrap-mode=nodownload",
+                "-Ddrivers=fpc1022", "-Ddoc=false", "-Dintrospection=false", "-Dgtk-examples=false",
+                "-Dinstalled-tests=false", "-Dudev_hwdb=disabled", "-Dudev_rules=disabled")
+        run("meson", "compile", "-C", build, "fprint-2:shared_library")
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(build / "libfprint" / lib, out / lib)
+        cache_save(cache, key)
+    install(out / lib, glue / "libexec/fprint" / lib)
     install(source / "COPYING", glue / "libexec/fprint/COPYING")
 
 
 def stage_vaapi(stage, work):
     source = DISTRO / "src/vaapi-mtk-vcp"
-    build = work / "vaapi"
-    build.mkdir()
-    shutil.copyfile(source / "Makefile", build / "Makefile")
-    for path in source.glob("va_mtkvcp*"):
-        if path.suffix in (".h", ".c"):
-            shutil.copyfile(path, build / path.name)
     driver = "mtk_vcp_drv_video.so"
-    run("make", "-C", build, f"CC={arm64_cc(work)}", driver)
-    install(build / driver, stage / "lib/dri" / driver)
+    cc = arm64_cc(work)
+    cache = cache_dir_for(work, "vaapi-mtk-vcp")
+    out = cache / "out"
+    key = cache_key([source], extra=f"cc={cc}")
+    if cache_hit(cache, key, (driver,)):
+        print(f"[cache hit] vaapi-mtk-vcp ({cache_label(key)})")
+    else:
+        build = cache / "build"
+        build.mkdir(parents=True, exist_ok=True)
+        sync_file(source / "Makefile", build / "Makefile")
+        for path in source.glob("va_mtkvcp*"):
+            if path.suffix in (".h", ".c"):
+                sync_file(path, build / path.name)
+        run("make", "-C", build, f"CC={cc}", driver)
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(build / driver, out / driver)
+        cache_save(cache, key)
+    install(out / driver, stage / "lib/dri" / driver)
     install(source / "LICENSE", stage / "lib/dri/vaapi-mtk-vcp.LICENSE")
 
 
@@ -251,47 +355,82 @@ def stage_modem(glue, work, kernel):
     install(kernel / "include/config/kernel.release", service / "kernel.release")
     install(owner / "LICENSE", service / "LICENSE")
 
-    build = work / "mm-build"
-    cross = []
-    if platform.machine() not in ("aarch64", "arm64"):
-        cross = ["--cross-file", os.environ.get("MODEM_CROSS_FILE") or arm64_cross_file(work)]
     prefix = "/mnt/sysmod/glue/modem"
-    run("meson", "setup", build, mm, *cross, "--buildtype=release", "--wrap-mode=nodownload",
-        "--prefix=" + prefix, "--libdir=lib", "--sysconfdir=etc", "--datadir=share",
-        "-Dstrip=true", "-Dudevdir=/usr/lib/udev", "-Ddbus_policy_dir=/etc/dbus-1/system.d",
-        "-Dsystemdsystemunitdir=no", "-Dsystemd_journal=true", "-Dsystemd_suspend_resume=true",
-        "-Dauto_features=disabled", "-Dplugin_mtk_soc=enabled", "-Dplugin_generic=enabled",
-        "-Dqmi=false", "-Dqrtr=false", "-Dmbim=false", "-Dintrospection=false", "-Dvapi=false",
-        "-Dman=false", "-Dgtk_doc=false", "-Dbash_completion=false", "-Dexamples=false")
-    run("meson", "compile", "-C", build, "-j", str(min(os.cpu_count() or 1, 16)))
-    stage = work / "mm-install"
-    run("meson", "install", "--no-rebuild", "-C", build, "--destdir", stage)
-    files = stage / prefix.lstrip("/")
-    for path in ("sbin/ModemManager", "bin/mmcli", "lib/libmm-glib.so.0",
+    cross_env = os.environ.get("MODEM_CROSS_FILE", "")
+    bin_paths = ("sbin/ModemManager", "bin/mmcli", "lib/libmm-glib.so.0",
                  "lib/ModemManager/libmm-plugin-mtk-soc.so",
-                 "lib/ModemManager/libmm-plugin-generic.so"):
-        install(files / path, bundle / path)
+                 "lib/ModemManager/libmm-plugin-generic.so")
+    policy_names = ("org.freedesktop.ModemManager1.conf", "org.freedesktop.ModemManager1.policy")
+    cache = cache_dir_for(work, "modemmanager-mtk-soc")
+    out = cache / "out"
+    key = cache_key([mm], extra=f"cross={cross_env};arch={platform.machine()};cc={arm64_cc(work)}")
+    if cache_hit(cache, key, (*bin_paths, *policy_names)):
+        print(f"[cache hit] modemmanager-mtk-soc ({cache_label(key)})")
+    else:
+        build = cache / "build"
+        cross = []
+        if platform.machine() not in ("aarch64", "arm64"):
+            cross = ["--cross-file", cross_env or arm64_cross_file(work)]
+        if not (build / "build.ninja").is_file():
+            run("meson", "setup", build, mm, *cross, "--buildtype=release", "--wrap-mode=nodownload",
+                "--prefix=" + prefix, "--libdir=lib", "--sysconfdir=etc", "--datadir=share",
+                "-Dstrip=true", "-Dudevdir=/usr/lib/udev", "-Ddbus_policy_dir=/etc/dbus-1/system.d",
+                "-Dsystemdsystemunitdir=no", "-Dsystemd_journal=true", "-Dsystemd_suspend_resume=true",
+                "-Dauto_features=disabled", "-Dplugin_mtk_soc=enabled", "-Dplugin_generic=enabled",
+                "-Dqmi=false", "-Dqrtr=false", "-Dmbim=false", "-Dintrospection=false", "-Dvapi=false",
+                "-Dman=false", "-Dgtk_doc=false", "-Dbash_completion=false", "-Dexamples=false")
+        run("meson", "compile", "-C", build, "-j", str(min(os.cpu_count() or 1, 16)))
+        stage = work / "mm-install"
+        run("meson", "install", "--no-rebuild", "-C", build, "--destdir", stage)
+        files = stage / prefix.lstrip("/")
+        shutil.rmtree(out, ignore_errors=True)
+        for path in bin_paths:
+            install(files / path, out / path)
+            if path.startswith(("sbin/", "bin/")):
+                (out / path).chmod(0o755)
+        # polkit's pkg-config path may be prefixed with the cross sysroot.
+        for name in policy_names:
+            (file,) = stage.rglob(name)
+            install(file, out / name)
+        cache_save(cache, key)
+    for path in bin_paths:
+        install(out / path, bundle / path)
         if path.startswith(("sbin/", "bin/")):
             (bundle / path).chmod(0o755)
-    # polkit's pkg-config path may be prefixed with the cross sysroot.
-    for name in ("org.freedesktop.ModemManager1.conf", "org.freedesktop.ModemManager1.policy"):
-        (file,) = stage.rglob(name)
-        install(file, bundle / name)
+    for name in policy_names:
+        install(out / name, bundle / name)
     for name in ("COPYING", "COPYING.LIB"):
         install(mm / name, bundle / name)
 
 
 def stage_camera(glue, work):
     """Build the Rubens libraries and SPA plugin against the same private SDK."""
-    if not (DISTRO / "src/libcamera/meson.build").is_file():
+    source = DISTRO / "src/libcamera"
+    if not (source / "meson.build").is_file():
         raise ValueError("initialize src/libcamera with git submodule update --init src/libcamera")
-    prefix = work / "camera-install"
-    run("bash", DISTRO / "scripts/build-libcamera.sh", "sysmod", cwd=DISTRO,
-        env={**os.environ, "SCRATCH": str(work.parent), "OUT_DIR": str(prefix)})
-    for name in ("libcamera.so.0.7", "libcamera-base.so.0.7"):
-        install(prefix / "libcamera/lib" / name, glue / "libcamera/lib" / name)
-    for name in ("libspa-libcamera.so", "COPYING"):
-        install(prefix / "libspa-libcamera" / name, glue / "spa-0.2/libcamera" / name)
+    cam_libs = ("libcamera.so.0.7", "libcamera-base.so.0.7")
+    spa_files = ("libspa-libcamera.so", "COPYING")
+    required = tuple(f"libcamera/lib/{n}" for n in cam_libs) + tuple(f"libspa-libcamera/{n}" for n in spa_files)
+    cross_env = os.environ.get("LIBCAMERA_CROSS_FILE", "")
+    cache = cache_dir_for(work, "libcamera")
+    out = cache / "out"
+    key = cache_key([source], extra=f"cross={cross_env};arch={platform.machine()}")
+    if cache_hit(cache, key, required):
+        print(f"[cache hit] libcamera ({cache_label(key)})")
+    else:
+        prefix = work / "camera-install"
+        run("bash", DISTRO / "scripts/build-libcamera.sh", "sysmod", cwd=DISTRO,
+            env={**os.environ, "SCRATCH": str(work.parent), "OUT_DIR": str(prefix)})
+        shutil.rmtree(out, ignore_errors=True)
+        for name in cam_libs:
+            install(prefix / "libcamera/lib" / name, out / "libcamera/lib" / name)
+        for name in spa_files:
+            install(prefix / "libspa-libcamera" / name, out / "libspa-libcamera" / name)
+        cache_save(cache, key)
+    for name in cam_libs:
+        install(out / "libcamera/lib" / name, glue / "libcamera/lib" / name)
+    for name in spa_files:
+        install(out / "libspa-libcamera" / name, glue / "spa-0.2/libcamera" / name)
     shutil.copytree(DISTRO / "src/rubens-camera/glue", glue, dirs_exist_ok=True)
     # The CCD remoteproc is backed by the userspace composer. ccd_load()
     # ignores the contents but remoteproc requires a non-empty firmware file.
@@ -303,36 +442,54 @@ def stage_npu_mt6895(glue, work):
     source = DISTRO / "src/npu-mt6895"
     if not (source / "Makefile").is_file():
         raise ValueError("initialize the NPU submodule with git submodule update --init src/npu-mt6895")
-    # Keep both objects and exports private to this sysmod build. A previous
-    # standalone build may use different sources, compiler or Android NDK.
-    prefix = work / "npu-install"
-    run("bash", DISTRO / "scripts/build-npu-mt6895.sh", cwd=DISTRO,
-        env={**os.environ, "SCRATCH": str(work), "OUT_DIR": str(prefix),
-             "HOST_CC": os.environ.get("HOST_CC") or arm64_cc(work)})
-    npu = prefix / "npu-mt6895"
+    host_cc = os.environ.get("HOST_CC") or arm64_cc(work)
+    bins = ("npud", "run-npud", "npu-cli", "test-npu", "npu-neuropilot")
+    hdrs = ("npu_mt6895.h", "npu_types.h")
+    required = (*bins, "libnpu-mt6895.so.2", *hdrs)
+    cache = cache_dir_for(work, "npu-mt6895")
+    out = cache / "out"
+    key = cache_key([source], extra=f"host_cc={host_cc}")
+    if cache_hit(cache, key, required):
+        print(f"[cache hit] npu-mt6895 ({cache_label(key)})")
+    else:
+        # Keep both objects and exports private to this sysmod cache.
+        build = cache / "build"
+        prefix = work / "npu-install"
+        run("bash", DISTRO / "scripts/build-npu-mt6895.sh", cwd=DISTRO,
+            env={**os.environ, "SCRATCH": str(build), "OUT_DIR": str(prefix),
+                 "HOST_CC": host_cc})
+        npu = prefix / "npu-mt6895"
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True, exist_ok=True)
+        for name in required:
+            shutil.copy2(npu / name, out / name)
+        for name in ("mvpud", "run-mvpud"):
+            if (npu / name).is_file():
+                shutil.copy2(npu / name, out / name)
+        cache_save(cache, key)
     libexec = glue / "libexec/npu-mt6895"
     libexec.mkdir(parents=True, exist_ok=True)
     (libexec / "libapuwareutils_v2.mtk.so").unlink(missing_ok=True)
-    for name in ("npud", "run-npud", "npu-cli", "test-npu", "npu-neuropilot"):
-        shutil.copy2(npu / name, libexec / name)
+    for name in bins:
+        shutil.copy2(out / name, libexec / name)
         (libexec / name).chmod(0o755)
     (glue / "lib/libnpu-mt6895.so.1").unlink(missing_ok=True)
-    install(npu / "libnpu-mt6895.so.2", glue / "lib/libnpu-mt6895.so.2")
+    install(out / "libnpu-mt6895.so.2", glue / "lib/libnpu-mt6895.so.2")
     link = glue / "lib/libnpu-mt6895.so"
     if link.exists() or link.is_symlink():
         link.unlink()
     link.symlink_to("libnpu-mt6895.so.2")
     (glue / "include/npu_proto.h").unlink(missing_ok=True)
-    for hdr in ("npu_mt6895.h", "npu_types.h"):
-        install(npu / hdr, glue / "include" / hdr)
+    for hdr in hdrs:
+        install(out / hdr, glue / "include" / hdr)
     for suffix in ("socket", "service"):
         name = f"npu-mt6895.{suffix}"
         install(source / "systemd" / name, glue / "units" / name)
     with (glue / "units.enable").open("a") as units:
         units.write("npu-mt6895.socket sockets.target\n")
-    if (npu / "mvpud").is_file() and (npu / "run-mvpud").is_file():
+    if (out / "mvpud").is_file() and (out / "run-mvpud").is_file():
         for name in ("mvpud", "run-mvpud"):
-            shutil.copy2(npu / name, libexec / name)
+            shutil.copy2(out / name, libexec / name)
             (libexec / name).chmod(0o755)
         for suffix in ("socket", "service"):
             name = f"mvpu-mt6895.{suffix}"
