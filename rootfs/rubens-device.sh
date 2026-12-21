@@ -171,9 +171,6 @@ rubens_build() {
     # a successful mount and its registration in the cleanup array.
     [[ $(chroot "$R" /usr/bin/dpkg --print-architecture) == arm64 ]] ||
         { echo 'Unable to execute arm64 dpkg; check host binfmt support' >&2; return 1; }
-    if [[ $flavor == gnome ]]; then
-        install -m644 "$DISTRO/src/rubens-powerkey/rubens-powerkey.c" "$R/run/"
-    fi
     chroot "$R" /usr/bin/env -u TMPDIR HOME=/root LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         DEBIAN_FRONTEND=noninteractive /bin/bash -s -- "$flavor" < "$DISTRO/rootfs/configure-system.sh"
     rm -f -- "$R/usr/sbin/policy-rc.d"

@@ -130,6 +130,14 @@ def arm64_cc(work):
     return "cc" if platform.machine() in ("aarch64", "arm64") else "aarch64-linux-gnu-gcc"
 
 
+def stage_powerkey(glue, work):
+    source = DISTRO / "src/rubens-powerkey/rubens-powerkey.c"
+    dest = glue / "libexec/rubens-powerkey"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run(arm64_cc(work), "-O2", "-Wall", "-Wextra", "-o", dest, source)
+    dest.chmod(0o755)
+
+
 def stage_adsp(glue, work):
     sdk = work.parent / "vaapi-sysroot" / "usr"
     includes = []
@@ -621,6 +629,7 @@ def main():
         glue = stage / "glue"
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
         stage_camera(glue, work)
+        stage_powerkey(glue, work)
         stage_adsp(glue, work)
         stage_teed(glue, work)
         stage_gps_bridge(glue, work)

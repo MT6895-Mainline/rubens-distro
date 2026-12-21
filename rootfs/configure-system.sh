@@ -38,14 +38,6 @@ systemctl enable "${units[@]}"
 # USB is a local link; boot can proceed with the cable disconnected.
 systemctl mask systemd-networkd-wait-online.service
 if [[ $flavor == gnome ]]; then
-    # Compile for the target libc, even when this chroot runs under QEMU.
-    dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' | awk '$1=="ii"{print $2}' | sort > /run/packages.before
-    apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev
-    gcc -O2 -Wall -Wextra -o /usr/local/bin/rubens-powerkey /run/rubens-powerkey.c
-    dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' | awk '$1=="ii"{print $2}' | sort > /run/packages.after
-    mapfile -t build_deps < <(comm -13 /run/packages.before /run/packages.after)
-    if ((${#build_deps[@]})); then apt-get purge -y "${build_deps[@]}"; fi
-
     install -d -o "$RUBENS_USER" -g "$group" "$account_home/.config/systemd/user/graphical-session.target.wants"
     ln -sfn /etc/systemd/user/rubens-powerkey.service "$account_home/.config/systemd/user/graphical-session.target.wants/"
     chown -hR "$RUBENS_USER:$group" "$account_home/.config"
