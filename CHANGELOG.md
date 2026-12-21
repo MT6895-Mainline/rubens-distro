@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Redmi K50 启用 Mali-G610 的 ACE-Lite 缓存一致性，解决 GNOME 通知面板展开时的长时间卡顿。GNOME Shell 恢复默认 PBO 策略。
+- ACP 时钟随 VCORE 档位调整，GPU 高负载时自动提高 DRAM 最低频率。
+- 修复窗口移动和屏幕渐暗时出现的错色、碎块，保留 AFBC 显示压缩。
+- 修复 GPU 时间戳停止计数的问题，Vulkan 时间戳查询现可正常计时。
 - GStreamer 播放 44.1/48 kHz 双声道 MP3 和 AAC-LC 时优先使用 MT6895 HiFi3 解码。PCM 仍由 PipeWire 混音和输出，硬件不可用时回退到软件解码。
 - 接入 Redmi K50 的 NXP SN110T NFC 控制器，真机已验证 ISO 14443-A 卡片识别。
 - Redmi K50 支持通过 `sudo systemctl suspend` 手动挂起到 `s2idle`。修复 USB 网卡阻止挂起、看门狗在挂起期间继续计时、唤醒后温度读数停止更新和 Type-C 中断告警。GNOME 默认仍只自动熄屏。
