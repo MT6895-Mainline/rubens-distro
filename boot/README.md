@@ -1,6 +1,6 @@
 # Redmi K50 boot image
 
-`./build.sh boot` builds the `rubens_defconfig` out of tree and creates `build/boot.img`. The packer comes from the local k50-boot reference. Its `--gzip-dtb` mode packs one gzip stream followed by one DTB, matching the supplied base kernel segment. Option B preserves the original 4 KiB header and all bytes following the kernel segment, including the vendor ramdisk. See [base/README.md](base/README.md) for the base file.
+`./build.sh boot` builds the `rubens_defconfig` out of tree and creates a standalone Android boot image v4 at `build/boot.img` using `mkbootimg --header_version 4` (no stock `boot.img` base required). It appends U-Boot's `mt6895-xiaomi-rubens.dtb` with a `/mddriver` node after `u-boot-nodtb.bin.gz` so LK populates its MD1 modem handoff.
 
 U-Boot uses an embedded copy of its control DTB so that it can boot regardless of the FDT pointer provided by LK. The build also appends the standalone DTB after gzip to match the base image format. Position-independent startup allows a 4 KiB-aligned LK load address. The 13 MHz counter matches the reference MT6895 timer. U-Boot limits relocation, LMB and EFI allocations to the 496 MiB window at `0x51000000..0x70000000` (end exclusive). The DT records the reference board's full 8 GiB bank and LK reservations.
 

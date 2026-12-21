@@ -79,8 +79,40 @@ cmd_initrd() (
     echo "$output"
 )
 cmd_boot() {
-    OUT="$SCRATCH/uboot" IMG="$OUT_DIR/boot.img" uboot/rubens-build.sh
-    fix_owner "$OUT_DIR/boot.img"
+    local out=$SCRATCH/uboot img=$OUT_DIR/boot.img stamp=$SCRATCH/uboot/.build-stamp
+    local head dirty key cross dtb default_cross
+    case "$(uname -m)" in
+        aarch64|arm64) default_cross= ;;
+        *) default_cross=aarch64-linux-gnu- ;;
+    esac
+    cross=${CROSS_COMPILE-$default_cross}
+    head=$(git -C uboot rev-parse HEAD 2>/dev/null || echo unknown)
+    if [[ -n $(git -C uboot status --porcelain 2>/dev/null) ]]; then dirty=dirty; else dirty=clean; fi
+    key="${head}:${dirty}:${cross}:standalone-v4"
+    if [[ $dirty == clean && -s $img && -s $out/u-boot-nodtb.bin && -f $stamp && $(cat "$stamp") == "$key" ]]; then
+        echo "[cache hit] uboot (${head:0:12})"
+        return 0
+    fi
+    mkdir -p -- "$out" "$OUT_DIR"
+    rm -f -- "$out/u-boot-nodtb.bin.gz" "$out/uboot-payload" "$out/rubens-md.dtb" "$stamp"
+    make -C uboot O="$out" CROSS_COMPILE="$cross" rubens_defconfig
+    make -C uboot O="$out" CROSS_COMPILE="$cross" -j"$(nproc)" \
+        ENV_FILE="$DISTRO/uboot/board/xiaomi/rubens/rubens.env" u-boot-nodtb.bin
+    dtb=$out/rubens-md.dtb
+    cp -f "$out/arch/arm/dts/mt6895-xiaomi-rubens.dtb" "$dtb"
+    # LK populates its MD1 handoff only when it sees a mediatek,mddriver node in the trailing DTB.
+    if ! fdtget -p "$dtb" /soc/mddriver >/dev/null 2>&1 &&
+       ! fdtget -p "$dtb" /mddriver >/dev/null 2>&1; then
+        fdtput -c "$dtb" /mddriver
+        fdtput -t s "$dtb" /mddriver compatible mediatek,mddriver
+        fdtput -t i "$dtb" /mddriver mediatek,md_id 0
+        fdtput -t i "$dtb" /mddriver mediatek,md_generation 6298
+    fi
+    gzip -n -c "$out/u-boot-nodtb.bin" > "$out/u-boot-nodtb.bin.gz"
+    cat "$out/u-boot-nodtb.bin.gz" "$dtb" > "$out/uboot-payload"
+    mkbootimg --header_version 4 --kernel "$out/uboot-payload" --output "$img"
+    printf '%s\n' "$key" > "$stamp"
+    fix_owner "$img" "$stamp"
 }
 cmd_linux() (
     local ksrc=${KERNEL_SRC:-$DISTRO/kernel/linux}

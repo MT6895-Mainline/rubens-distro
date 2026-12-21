@@ -30,15 +30,14 @@ args=$(cat boot/bootargs)
 [[ " $args " == *' g_serial.enable=0 '* ]]
 [[ $(extcat boot/bootenv.txt) = "bootargs=$args" ]]
 extcat boot/extlinux/extlinux.conf > "$work/extlinux.conf"
-base=${BASE_BOOT_IMG:-boot/base/boot.img}
-[[ -f $base ]] || { echo "Missing base boot image. Put it at boot/base/boot.img or set BASE_BOOT_IMG." >&2; exit 1; }
-python3 - "$base" "$args" "$work/extlinux.conf" <<'PY'
+python3 - "$args" "$work/extlinux.conf" <<'PY'
 from pathlib import Path
 import re, struct, sys, zlib
-base = Path(sys.argv[1]).read_bytes()
 boot = Path('build/boot.img').read_bytes()
-size, = struct.unpack_from('<I', base, 8)
-assert boot[:4096] == base[:4096] and boot[4096+size:] == base[4096+size:]
+assert boot[:8] == b'ANDROID!'
+hver, = struct.unpack_from('<I', boot, 40)
+size, = struct.unpack_from('<I', boot, 8)
+assert hver == 4
 stream = zlib.decompressobj(31)
 uboot = stream.decompress(boot[4096:4096+size])
 assert stream.eof and stream.unused_data.startswith(bytes.fromhex('d00dfeed'))
@@ -57,7 +56,7 @@ assert not any(e.startswith(b'boot_server=') for e in entries)
 labels = {}
 global_options = {}
 section = global_options
-for line in Path(sys.argv[3]).read_text().splitlines():
+for line in Path(sys.argv[2]).read_text().splitlines():
     if not line.strip() or line.lstrip().startswith('#'):
         continue
     key, value = line.split(None, 1)
@@ -72,7 +71,7 @@ rubens = labels['rubens']
 assert rubens['linux'] == '/boot/Image'
 assert rubens['initrd'] == '/boot/initrd.cpio.gz'
 assert rubens['fdt'] == '/boot/dtb/mt6895-xiaomi-rubens.dtb'
-assert rubens['append'] == sys.argv[2]
+assert rubens['append'] == sys.argv[1]
 PY
 
 mkdir "$work/initrd" "$work/generator" "$work/run"
