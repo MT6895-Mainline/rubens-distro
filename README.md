@@ -93,8 +93,8 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Components | Status | Note |
 | --- | --- | --- |
 | CPU | Working | |
-| GPU | Working | |
-| NPU | Working | [APUSYS on Rubens](src/npu-mt6895/docs/OVERVIEW.md) |
+| GPU | Working | OpenGL 3.1 & Vk 1.4 |
+| NPU | Working | [APUSYS on Rubens](https://github.com/MT6895-Mainline/npu-mt6895/blob/master/docs/OVERVIEW.md) |
 | UFS | Working | |
 | Display | Working | |
 | Backlight | Working | |
@@ -105,7 +105,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Battery | Working | with threshold control |
 | Flash LED | Working | |
 | Speaker | Working | |
-| Audio decode | Working | [GStreamer and MT6895 HiFi3](glue/README.md#hifi3-audio-decoding) |
+| Audio decode | Working | |
 | Earpiece | Working | |
 | Headphone | Working | |
 | Haptics | Working | |
@@ -122,7 +122,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Fingerprint | Working | |
 | SIM tray | Working | |
 | Video codec | Working |  V4L2 and VCP |
-| Sleep | Working | [Manual suspend](docs/ROOTFS.md#manual-suspend), s2idle only. |
+| Sleep | Working | Manual suspend, s2idle only. |
 
 ### Sensors
 
