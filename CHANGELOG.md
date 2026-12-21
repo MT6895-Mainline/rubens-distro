@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0 - 2026-12-21
+
 - Redmi K50 启用 Mali-G610 的 ACE-Lite 缓存一致性，解决 GNOME 通知面板展开时的长时间卡顿。GNOME Shell 恢复默认 PBO 策略。
 - ACP 时钟随 VCORE 档位调整，GPU 高负载时自动提高 DRAM 最低频率。
 - 修复窗口移动和屏幕渐暗时出现的错色、碎块，保留 AFBC 显示压缩。
