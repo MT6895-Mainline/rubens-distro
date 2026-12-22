@@ -22,7 +22,7 @@
 ## Partitions and Flashing
 
 - 严禁写入保存出厂标识、校准数据、基带固件或崩溃记录的不可恢复分区，包括 `persist`、`nvram`、`nvdata`、`modem` 和 `expdb`。这些分区只允许只读挂载。一般 ext4 分区允许自动恢复；挂载 `nvdata` 时必须禁用日志回放（`ro,noload`）。
-- 重刷根文件系统后，手机的 SSH 主机密钥会变化。重新连接该手机时绕过主机密钥检查。
+- 重刷根文件系统后，手机的 SSH 主机密钥会变化。重新连接该手机时绕过主机密钥检查。推荐将本机公钥添加到手机上去，便于免密登录。
 - 可以在手机上运行 `sudo rubens-kernel-update.py -y -f kernel-<version>.tar.xz`。指定 `-y` 会跳过确认，暂存成功后立即重启并安装更新。
 
 ## Workspace
