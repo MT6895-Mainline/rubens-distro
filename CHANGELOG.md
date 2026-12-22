@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Redmi K50 的 `mtk-cpufreq-hw` 新增按 CPU 域最高频率向 `mtk-dvfsrc` 投票提升 DRAM 最低档位（`MTK_DVFSRC_FLOOR_CPU`：`≥2.2 GHz` 档位 8，`≥1.5 GHz` 档位 6，`≥1.0 GHz` 档位 4，空闲释放为 0），与 GPU/VENC 投票取最大值，解决纯 CPU 负载时 DRAM 停留在最低档位导致访存性能偏低的问题。真机 `7z b -mmt=8 -md=22` 总分由 `23505 MIPS` 提升至 `30619 MIPS`（压缩 `16140` → `26534`，解压 `30871` → `34704`）。
+- CPU 高负载时自动提高 DRAM 最低频率，解决纯 CPU 负载下内存停留在最低档位导致性能偏低的问题。
 
 ## 1.0 - 2026-12-21
 
