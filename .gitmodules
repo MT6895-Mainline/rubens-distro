@@ -6,7 +6,7 @@
 [submodule "linux"]
 	path = kernel/linux
 	url = https://github.com/MT6895-Mainline/linux.git
-	branch = mt6895-xiaomi-rubens-rolling
+	branch = 7.4-mt6895-xiaomi-rubens
 [submodule "vaapi-mtk-vcp"]
 	path = src/vaapi-mtk-vcp
 	url = https://github.com/MT6895-Mainline/vaapi-mtk-vcp.git

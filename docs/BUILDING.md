@@ -1,6 +1,8 @@
 # Building Rubens
 
 Use a Linux host with LLVM, an AArch64 toolchain, CMake, Meson, Ninja and pkg-config.
+Linux 7.4 builds also need Rust, `rust-src`, libclang and the `bindgen` executable for Android Binder and binderfs.
+With libclang 22 or later, use `bindgen-cli` 0.72.1 or later.
 Cross builds prepare the [arm64 sysroot](../scripts/ensure-vaapi-cc.py) automatically. Provide `qemu-aarch64-static` and a [libcamera cross file](CAMERA.md#build--deploy).
 
 For a full build, prepare a [Debian 13 arm64 base tree](ROOTFS.md#host-and-inputs) in `workspace/build/base/` or set `RUBENS_BASE` to its path. Run both commands from the repository root.

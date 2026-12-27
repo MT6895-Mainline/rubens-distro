@@ -133,6 +133,13 @@ cmd_linux() (
         "$config" "$ksrc/arch/arm64/configs/rubens.config"
     # Kconfig preserves the timestamp of an unchanged .config.
     "${kmake[@]}" KCONFIG_ALLCONFIG="$config" alldefconfig
+    # Kconfig silently drops Rust Binder if the host toolchain is incomplete.
+    if grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=y' "$config" &&
+       ! grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=y' "$KERNEL_OUT/.config"; then
+        "${kmake[@]}" rustavailable
+        echo 'Rubens requires CONFIG_ANDROID_BINDER_IPC_RUST=y. Check the Rust Kconfig dependencies.' >&2
+        exit 1
+    fi
     "${kmake[@]}" -j"$(nproc)" Image dtbs modules
     if [[ ${1:-} == sysmod ]]; then
         package_sysmod

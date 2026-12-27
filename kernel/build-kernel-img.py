@@ -594,6 +594,7 @@ def stage_modules(stage, kernel):
         if f"CONFIG_BT_{protocol.upper()}=y" not in config and module not in modules:
             raise ValueError(f"build Bluetooth {protocol} support before packaging")
     for module in ("drivers/gpu/drm/panthor/panthor.ko", "drivers/input/misc/aw8697.ko",
+                   "drivers/misc/mediatek/apusys/mtk-apusys.ko",
                    "sound/soc/codecs/tfa98xx/snd-soc-tfa98xx.ko",
                    "sound/soc/mediatek/mt6895/mt6895-mt6368.ko"):
         if Path(module) not in modules:

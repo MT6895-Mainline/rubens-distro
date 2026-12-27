@@ -171,7 +171,7 @@ Thanks to the following projects and materials:
 
 - vendor Android kernel (MT6895, LineageOS 23.0): <https://github.com/ProjectRubens/android_kernel_xiaomi_mt6895>
 - device tree for Redmi K50 (rubens): <https://github.com/Redmi-K50/device_xiaomi_rubens> , based on <https://github.com/wbs306/device_xiaomi_xaga>
-- kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux> (branch `mt6895-xiaomi-rubens-rolling`)
+- kernel upstream for MT6895: <https://github.com/MT6895-Mainline/linux> (branch `7.4-mt6895-xiaomi-rubens`)
 - MT6895 initramfs (early boot / `nvdata` reference): <https://github.com/MT6895-Mainline/initramfs>
 - K50 Debian reference image (ALSA UCM2 configuration): <https://github.com/rubens-mt6895-mainline>
 
