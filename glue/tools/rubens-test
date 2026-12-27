@@ -1,7 +1,9 @@
 #!/usr/bin/python3 -I
-"""Run independent, read-only Rubens hardware checks."""
+"""Run Rubens hardware checks. The default checks are read-only."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,10 +19,10 @@ def positive(value):
     return number
 
 
-def run(section, timeout):
+def run(section, timeout, full):
     # GNU timeout also signals children of the shell, e.g. a hung systemctl.
-    command = ["timeout", "-k", "2", str(timeout), "/bin/sh",
-               CHECKS / "run.inc", CHECKS / (section + ".sh")]
+    command = ["timeout", "-k", "8" if full else "2", str(timeout), "/bin/sh",
+               CHECKS / "run.inc", CHECKS / (section + ".sh"), "full" if full else "default"]
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -31,14 +33,17 @@ def run(section, timeout):
         output += f"\nFAIL  timed out after {timeout}s"
     elif result.returncode and not any(line.startswith("FAIL  ") for line in output.splitlines()):
         output += f"\nFAIL  section exited with status {result.returncode}"
-    return result.returncode == 0, output.strip()
+    return result.returncode == 0, output.strip("\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="list sections without running checks")
-    parser.add_argument("-j", "--jobs", type=positive, default=4, help="parallel sections (default 4)")
-    parser.add_argument("--timeout", type=positive, default=15, help="seconds per section (default 15)")
+    parser.add_argument("--full", action="store_true", help="run serially with raw I2C reads (i2c) "
+                        "and NFC power cycles (wireless). Use with idle devices")
+    parser.add_argument("-j", "--jobs", type=positive, default=4,
+                        help="parallel sections in default mode (default 4)")
+    parser.add_argument("--timeout", type=positive, help="seconds per section (default 15, --full 60)")
     parser.add_argument("sections", nargs="*", help="section names (default all)")
     args = parser.parse_args()
     available = sorted(path.stem for path in CHECKS.glob("*.sh") if path.is_file())
@@ -52,9 +57,29 @@ def main():
         return 0
 
     sections = list(dict.fromkeys(args.sections)) or available
+    if not args.full:
+        return run_sections(sections, args)
+
+    # Keep two stress runs from interleaving register selection and reads.
+    lock = os.open(CHECKS, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("another full test is running")
+        if not args.sections and "kernel" in sections:
+            sections.remove("kernel")
+            sections.append("kernel")
+        return run_sections(sections, args)
+    finally:
+        os.close(lock)
+
+
+def run_sections(sections, args):
+    timeout = args.timeout or (60 if args.full else 15)
     failed = []
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        tasks = {name: pool.submit(run, name, args.timeout) for name in sections}
+    with ThreadPoolExecutor(max_workers=1 if args.full else args.jobs) as pool:
+        tasks = {name: pool.submit(run, name, timeout, args.full) for name in sections}
         for name, task in tasks.items():
             passed, output = task.result()
             print(f"[{name}]\n{output}", flush=True)

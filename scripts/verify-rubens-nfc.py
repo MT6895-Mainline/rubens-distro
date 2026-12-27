@@ -71,6 +71,35 @@ class Discovery(unittest.TestCase):
         self.assertEqual(error.exception.errno, errno.EBUSY)
         self.assertEqual(self.commands(), [6])
 
+    @patch("time.sleep")
+    def test_power_cycle(self, sleep):
+        self.reader.powered = Mock(side_effect=[0, 1, 0] * 3)
+        self.reader.request = Mock()
+        self.reader.cycle()
+        self.assertEqual(self.reader.request.call_args_list, [call(2), call(3)] * 3)
+
+    def test_preserve_powered_reader(self):
+        self.reader.powered = Mock(return_value=1)
+        self.reader.request = Mock()
+        with self.assertRaisesRegex(RuntimeError, "already powered"):
+            self.reader.cycle()
+        self.reader.request.assert_not_called()
+
+    @patch("time.sleep", side_effect=KeyboardInterrupt)
+    def test_power_cycle_interrupt(self, sleep):
+        self.reader.powered = Mock(return_value=0)
+        self.reader.request = Mock()
+        with self.assertRaises(KeyboardInterrupt):
+            self.reader.cycle()
+        self.assertEqual(self.reader.request.call_args_list, [call(2), call(3)])
+
+    def test_power_cycle_busy(self):
+        self.reader.powered = Mock(return_value=0)
+        self.reader.request = Mock(side_effect=OSError(errno.EBUSY, "busy"))
+        with self.assertRaises(OSError):
+            self.reader.cycle()
+        self.reader.request.assert_called_once_with(2)
+
 
 if __name__ == "__main__":
     unittest.main()

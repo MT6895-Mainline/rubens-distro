@@ -1,5 +1,7 @@
-# Shared shell for one read-only section. A failed check never skips its peers.
+# Shared shell for one section. Active checks require an explicit full run.
 set -eu
+check_mode=${2:-default}
+checks_dir=${1%/*}
 failed=0
 count=0
 

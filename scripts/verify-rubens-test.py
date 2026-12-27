@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Exercise rubens-test on the host with disposable shell sections."""
+import fcntl
+import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +53,17 @@ check {name} true
     run("../unknown", status=2)
     run("-j", "0", status=2)
     print("PASS discovery, symlink, parallelism, output order, failures, timeout and selection")
+
+    (checks / "mode.sh").write_text('check "$check_mode" true\n')
+    assert "OK    default" in run("mode")
+    assert "OK    full" in run("--full", "mode")
+    lock = os.open(checks, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert "another full test" in run("--full", "mode", status=2)
+    finally:
+        os.close(lock)
+    print("PASS opt-in active checks and exclusion of overlapping full runs")
 
     # Match the full ISP graph on a host without video hardware. Number the nodes
     # out of order and put the CCD at index zero to catch positional probes.
@@ -166,9 +181,120 @@ check {name} true
         assert f"FAIL  {label}" in output, output
     print("PASS NPU registration, runtime power, DMA domains and interrupts")
 
+    def section(name):
+        code = (source / "checks" / f"{name}.sh").read_text()
+        for prefix in ("/sys/class/", "/sys/bus/", "/proc/sys/"):
+            code = code.replace(prefix, "." + prefix)
+        return code
+
+    (checks / "i2c.sh").write_text(section("i2c"))
+    (checks / "i2c.py").write_text('import sys\nprint("raw", sys.argv[1])\n')
+    i2c = work / "sys/bus/i2c"
+    for bus, name, driver in (
+        ("1-0042", "fsa4480", "fsa4480"), ("1-005a", "aw8697", "aw8697-haptics"),
+        ("2-0010", "imgsensor1", "imgsensor"), ("2-002d", "imgsensor3", "imgsensor"),
+        ("3-0028", "sn110t", "nxp-nci_i2c"), ("4-0037", "imgsensor2", "imgsensor"),
+        ("5-0034", "mt6375", "mt6375"), ("6-0034", "tfa9874", "speaker_amp"),
+        ("6-0035", "tfa9874", "speaker_amp"), ("6-0063", "ktd2687", "ktd2687"),
+        ("7-0055", "bq28z610", "bq27xxx-battery"), ("8-000c", "dw9800v", "dw9768"),
+        ("8-0010", "imgsensor0", "imgsensor"), ("9-0035", "fan53870", "fan53870-regulator"),
+        *((f"5-{bank}", "dummy", "dummy") for bank in ["001a", "003f", "004a", "004e", "0064"]),
+    ):
+        device = i2c / "devices" / bus
+        device.mkdir(parents=True)
+        (device / "name").write_text(name + "\n")
+        target = i2c / "drivers" / driver
+        target.mkdir(parents=True, exist_ok=True)
+        (device / "driver").symlink_to(target)
+    output = run("i2c")
+    assert output.count("OK    I2C") == 19 and "raw" not in output
+    output = run("--full", "i2c")
+    assert "raw combined" in output and "raw split" in output
+    (i2c / "devices/5-004e/driver").unlink()
+    output = run("--full", "i2c", status=1)
+    assert "FAIL  I2C 5-004e" in output and "raw combined" not in output
+    print("PASS 19 I2C bindings, read-only default and raw transfer guard")
+
+    def put(name, value):
+        path = work / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n")
+
+    (checks / "power.sh").write_text(section("power"))
+    put("sys/class/thermal/thermal_zone1/temp", "31000")
+    (work / "sys/class/power_supply/mtk-master-charger").mkdir(parents=True)
+    battery = "sys/class/power_supply/bq28z610-0/"
+    for name, value in {"present": 1, "charge_control_start_threshold": 75,
+                        "charge_control_end_threshold": 80, "capacity": 0,
+                        "voltage_now": 3900000, "temp": 210}.items():
+        put(battery + name, str(value))
+    run("power")
+    put(battery + "capacity", "101")
+    put(battery + "voltage_now", "0")
+    put(battery + "temp", "invalid")
+    output = run("power", status=1)
+    for label in ("capacity", "voltage", "temperature"):
+        assert f"FAIL  Battery {label}" in output, output
+    print("PASS battery readings and invalid telemetry")
+
+    (checks / "usb.sh").write_text(section("usb"))
+    put("sys/class/typec/port0/data_role", "host [device]")
+    put("sys/class/typec/port0/power_role", "source [sink]")
+    assert "SKIP" in run("usb")
+    put("sys/class/udc/controller/state", "configured")
+    put("sys/class/net/usb0/statistics/rx_errors", "0")
+    put("sys/class/net/usb0/statistics/tx_errors", "0")
+    run("usb")
+    put("sys/class/typec/port0/data_role", "[host] device")
+    put("sys/class/net/usb0/statistics/tx_errors", "1")
+    output = run("usb", status=1)
+    assert "FAIL  Type-C data role" in output and "FAIL  USB network TX errors" in output
+
+    (checks / "kernel.sh").write_text("journalctl() { cat messages; }\n" + section("kernel"))
+    put("proc/sys/kernel/tainted", "0")
+    put("messages", "ramoops: ready\npit_debug: 1")
+    run("kernel")
+    for line in ("BUG: bad", "Oops: bad", "mtk-i2c: transfer timeout", "DMA warm reset timeout"):
+        put("messages", line)
+        assert "FAIL  Boot log" in run("kernel", status=1)
+    put("proc/sys/kernel/tainted", "512")
+    assert "FAIL  Kernel untainted" in run("kernel", status=1)
+    print("PASS disconnected and configured USB, error counters, taint and kernel faults")
+
+
+def verify_transfers():
+    probe = runpy.run_path(str(ROOT / "glue/tools/checks/i2c.py"))
+    cases = list(probe["samples"](False))
+    assert len(cases) == 43 and sum(length <= 16 for _, _, _, length, _ in cases) == 37
+    assert len(list(probe["samples"](True))) == 8
+    check = probe["validate"]
+    check(b"\xcf\x29\x75\x63", 0, b"\xcf\x29")
+    check(b"\x00\x00", 0, (0, 100))
+    for data, expected in [(b"\0", b"\x72"), (b"\xa5", b"\x72"), (b"\x09", b"\x72"),
+                           (b"\x01\x00", (3000, 4800))]:
+        try:
+            check(data, 0xa5, expected)
+        except ValueError:
+            continue
+        raise AssertionError(data)
+    for split, counts in [(True, [1, 1]), (False, [2])]:
+        with patch("fcntl.ioctl", side_effect=counts) as ioctl:
+            probe["read"](1, 0x42, 0, 17, 0xa5, split)
+            assert [call.args[2].count for call in ioctl.call_args_list] == counts
+            assert all(call.args[1] == 0x0707 for call in ioctl.call_args_list)
+    with patch("fcntl.ioctl", return_value=1):
+        try:
+            probe["read"](1, 0x42, 0, 17, 0xa5, False)
+        except OSError as exc:
+            assert "incomplete" in str(exc)
+        else:
+            raise AssertionError("short combined transfer accepted")
+    print("PASS I2C transaction formats, response validation and sample coverage")
+
 
 if __name__ == "__main__":
     scratch = ROOT / "workspace/build"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as work:
         exercise(Path(work))
+    verify_transfers()

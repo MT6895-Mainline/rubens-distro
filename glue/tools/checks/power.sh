@@ -17,3 +17,12 @@ check 'Battery charge control' charge_thresholds
 
 check 'Battery present' grep -qx 1 /sys/class/power_supply/bq28z610-0/present
 check 'Charger driver' test -d /sys/class/power_supply/mtk-master-charger
+
+battery_value() {
+    IFS= read -r value < "/sys/class/power_supply/bq28z610-0/$1" || return 1
+    printf '      %s = %s %s\n' "$1" "$value" "$4"
+    [ "$value" -ge "$2" ] && [ "$value" -le "$3" ]
+}
+check 'Battery capacity' battery_value capacity 0 100 %
+check 'Battery voltage' battery_value voltage_now 3000000 4800000 uV
+check 'Battery temperature' battery_value temp -132 570 'tenths of a degree C'

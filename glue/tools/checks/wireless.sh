@@ -16,3 +16,6 @@ nfc_controller() {
     return 1
 }
 check 'SN110T NFC controller' nfc_controller
+if [ "$check_mode" = full ]; then
+    check 'SN110T NFC power cycles (3)' "$checks_dir/../rubens-nfc" cycle
+fi

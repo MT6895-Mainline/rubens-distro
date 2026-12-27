@@ -150,7 +150,10 @@ sudo systemctl set-default graphical.target       # Restore booting into the GNO
 The [device tools](glue/README.md) ship with `cust`. The `|` symbol separates alternatives.
 
 ```text
-sudo rubens-test [--list|SECTION ...]    # List sections or run checks (all by default)
+rubens-test --list                       # List hardware checks
+sudo rubens-test [SECTION ...]           # Read-only checks, all sections by default
+sudo rubens-test --full                  # Also exercise I2C transfers and cycle idle NFC
+sudo rubens-test --full i2c              # Only I2C bindings and transfer tests
 sudo rubens-charge status|enable|disable # Stop at 80%, resume at 75% by default
 sudo rubens-wifi-add SSID [PASSWORD]     # Connect and save a Wi-Fi network
 sudo rubens-wifi-auto on|off|status      # Wi-Fi reconnect watchdog (every 5 minutes)

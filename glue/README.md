@@ -34,7 +34,7 @@ The sanitized image README's checksum differs from the accompanying list. Both b
 
 ## Hardware self-test
 
-`sudo rubens-test` runs read-only sections in parallel. It prints each section as a block in selection order and exits with status 1 if any section fails or times out. A full run uses alphabetical order, four workers and a 15 second limit per section.
+`sudo rubens-test` runs read-only sections in parallel with four workers and a 15 second limit per section. It prints each section as a block in selection order and exits with status 1 if any section fails or times out. Without a selection it runs all sections in alphabetical order.
 
 ```sh
 rubens-test --list
@@ -42,9 +42,20 @@ sudo rubens-test
 sudo rubens-test npu
 sudo rubens-test camera video
 sudo rubens-test -j 1 --timeout 30 power input
+sudo rubens-test i2c power usb kernel
+sudo rubens-test --full
+sudo rubens-test --full i2c
+sudo rubens-test --full wireless
 ```
 
-Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](tools/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Keep streaming, writes and other active diagnostics separate. Run `python3 scripts/verify-rubens-test.py` in the repository to exercise the dispatcher without a phone.
+The default `i2c` section checks 19 client names and driver bindings, including the five secondary MT6375 addresses. `power` reads battery capacity, voltage and temperature. `usb` checks Type-C roles and the cumulative RX/TX error counters on usb0. It expects device and sink roles for a configured gadget and reports skipped checks when disconnected. `kernel` checks the taint mask and scans the current boot's kernel journal for faults and DMA or I²C timeouts.
+
+Use `--full` with the peripherals idle. It runs sections serially with a 60 second default timeout per section. When running all sections it checks the kernel log last. The following extra checks run only when their section is selected.
+
+- `i2c` uses i2c-dev on buses 1, 5 and 7 after checking the board and client bindings. It runs 21,500 combined reads and 800 reads with separate register selection, covering both sides of the 16-byte boundary. The only bytes written are register indexes. It checks receive buffers, FSA4480 and MT6375 identifiers, and BQ28Z610 readings. Avoid concurrent bus access, especially during separate transfers.
+- `wireless` powers the SN110T on and off three times without scanning for tags. An already powered controller is left untouched and the check reports failure.
+
+Add a POSIX shell file to [tools/checks](tools/checks). Its filename without `.sh` becomes the section name. Each section runs in a fresh shell with the helpers from [run.inc](tools/checks/run.inc). Use `check 'ALSA card' test -r /proc/asound/card0/id` or pass a shell function to `check`. A failed check allows the rest of its section to run. An empty section fails. Gate active diagnostics on `[ "$check_mode" = full ]`. Run `python3 scripts/verify-rubens-test.py` and `python3 scripts/verify-rubens-nfc.py` in the repository to exercise the checks without a phone.
 
 The camera section requires the full ISP graph with a CCD link. It checks the four sensor subdevices, CAMSV, cached module calibrations, lens, RAW outputs, CCD, private libraries and desktop service configuration. The VCP and CCD checks look up remote processors by name. Offline is normal when idle.
 
