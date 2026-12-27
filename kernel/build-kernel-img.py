@@ -142,6 +142,25 @@ def stage_powerkey(glue, work):
     dest.chmod(0o755)
 
 
+def stage_call_audio(glue, work):
+    source = DISTRO / "src/rubens-call-audio"
+    dest = glue / "libexec/rubens-call-audio"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    if platform.machine() not in ("aarch64", "arm64"):
+        sdk = work.parent / "vaapi-sysroot"
+        env["PKG_CONFIG_SYSROOT_DIR"] = str(sdk)
+        env["PKG_CONFIG_LIBDIR"] = os.pathsep.join((
+            str(sdk / "usr/lib/aarch64-linux-gnu/pkgconfig"), str(sdk / "usr/share/pkgconfig")))
+        env.pop("PKG_CONFIG_PATH", None)
+    flags = subprocess.check_output(
+        ["pkg-config", "--cflags", "--libs", "gio-unix-2.0", "gio-2.0", "glib-2.0", "alsa"],
+        env=env, text=True)
+    run(*shlex.split(arm64_cc(work)), "-O2", "-Wall", "-Wextra", "-o", dest,
+        source / "rubens-call-audio.c", source / "handset.c", *shlex.split(flags))
+    dest.chmod(0o755)
+
+
 def stage_adsp(glue, work):
     sdk = work.parent / "vaapi-sysroot" / "usr"
     includes = []
@@ -370,6 +389,9 @@ def stage_modem(glue, work, kernel):
     if not (scripts / "rubens.properties").is_file() or not (mm / "meson.build").is_file():
         raise ValueError("initialize the Rubens CCCI and ModemManager submodules")
     bundle = glue / "modem"
+    # Ship the same compatibility package used for new rootfs builds.
+    # Rebuild independently of the cached ModemManager binaries.
+    run("bash", DISTRO / "rootfs/build-modemmanager-deb.sh", bundle / "rubens-modemmanager.deb")
     service = bundle / "owner"
     for name in ("start_owner.py", "mdinit.py", "at_cfun.py", "qqc_rpc_sar.py", "rubens.properties"):
         install(scripts / name, service / name)
@@ -654,6 +676,7 @@ def main():
         shutil.copytree(DISTRO / "glue", glue, symlinks=True)
         stage_camera(glue, work)
         stage_powerkey(glue, work)
+        stage_call_audio(glue, work)
         stage_adsp(glue, work)
         stage_teed(glue, work)
         stage_gps_bridge(glue, work)

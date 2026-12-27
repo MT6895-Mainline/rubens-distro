@@ -1,0 +1,11 @@
+// GNOME runs Calls and Chatty under the handset user's systemd manager.
+// User services have no individual seat or session ID in polkit.
+// Keep the default ModemManager policy for location and all other actions.
+polkit.addRule(function(action, subject) {
+    if ((action.id === "org.freedesktop.ModemManager1.Voice" ||
+         action.id === "org.freedesktop.ModemManager1.Messaging") &&
+        subject.local && subject.active &&
+        subject.system_unit === "user@1000.service") {
+        return polkit.Result.YES;
+    }
+});

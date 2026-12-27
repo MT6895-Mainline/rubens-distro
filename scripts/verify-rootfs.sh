@@ -40,15 +40,35 @@ esac
 exit 1
 APT
 chmod +x "$work/apt-stub/apt-get"
+# Both images use this same package before sysmod is mounted.
+deb=$work/rubens-modemmanager.deb
+bash rootfs/build-modemmanager-deb.sh "$deb"
+test "$(ar t "$deb")" = $'debian-binary\ncontrol.tar.gz\ndata.tar.gz'
+test "$(ar p "$deb" debian-binary)" = 2.0
+mkdir "$work/pkg"
+ar p "$deb" control.tar.gz | tar -xzf - -C "$work/pkg"
+ar p "$deb" data.tar.gz | tar -xzf - -C "$work/pkg"
+grep -Fxq 'Provides: modemmanager' "$work/pkg/control"
+grep -Fxq 'Conflicts: modemmanager' "$work/pkg/control"
+rule=49-rubens-telephony.rules
+test "$(readlink "$work/pkg/usr/share/polkit-1/rules.d/$rule")" = "/mnt/sysmod/glue/modem/$rule"
+test -s "glue/modem/$rule"
+test "$(stat -c %a "glue/modem/$rule")" = 644
+test "$(readlink "$work/pkg/usr/bin/mmcli")" = /mnt/sysmod/glue/tools/mmcli
+test -x glue/tools/mmcli
 for flavor in server gnome; do
     if PATH="$work/apt-stub" PACKAGE_LIST="$work/packages-$flavor" /bin/bash rootfs/configure-system.sh "$flavor"; then
         exit 1
     else
         test $? -eq 42
     fi
-    for package in $RUBENS_BASE_PKGS $RUBENS_SERVER_PKGS; do
+    for package in $RUBENS_BASE_PKGS $RUBENS_SERVER_PKGS /run/rubens-modemmanager.deb; do
         grep -Fxq "$package" "$work/packages-$flavor"
     done
+    if grep -Fxq modemmanager "$work/packages-$flavor"; then
+        echo "Unexpected second ModemManager in $flavor" >&2
+        exit 1
+    fi
     R=$work/$flavor
     mkdir -p "$R"/{etc,usr/lib/systemd,usr/sbin}
     ln -s usr/sbin "$R/sbin"
@@ -67,7 +87,14 @@ for flavor in server gnome; do
         dest=$(readlink "$link")
         [[ $dest == /mnt/sysmod/glue/* ]] || continue
         rel=${dest#/mnt/sysmod/glue/}
-        [[ -e "$DISTRO/glue/$rel" ]]
+        # stage_modem installs the generated policy files from the MM build.
+        case $rel in
+            modem/org.freedesktop.ModemManager1.conf)
+                test -s "$DISTRO/src/modemmanager-mtk-soc/data/${rel#modem/}.polkit" ;;
+            modem/org.freedesktop.ModemManager1.policy)
+                test -s "$DISTRO/src/modemmanager-mtk-soc/data/${rel#modem/}.in.in" ;;
+            *) test -e "$DISTRO/glue/$rel" ;;
+        esac
     done < <(find "$R" -type l -print0)
     test "$(stat -c %a "$R/etc/fstab")" = 644
     test "$(stat -c %a "$R/etc/ssh/sshd_config.d/50-rubens.conf")" = 644
@@ -101,6 +128,10 @@ for flavor in server gnome; do
         test -f "$R/etc/systemd/user/rubens-powerkey.service"
         test -f "$R/etc/systemd/logind.conf.d/60-rubens-gnome.conf"
     else
+        if grep -Exq 'gnome-calls|chatty|callaudiod|feedbackd' "$work/packages-server"; then
+            echo 'Unexpected desktop telephony package in server image' >&2
+            exit 1
+        fi
         test ! -e "$R/etc/systemd/user/rubens-powerkey.service"
         test ! -e "$R/etc/systemd/logind.conf.d/60-rubens-gnome.conf"
     fi

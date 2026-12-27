@@ -113,6 +113,7 @@ sudo rubens-kernel-update.py -f kernel-<version>.tar.xz
 | Bluetooth | Working | |
 | Wi-Fi | Working | |
 | Modem | Working | [Enable LTE/5G data](docs/MODEM.md) |
+| SMS and calls | Experimental | [Cellular call audio](docs/MODEM.md#开启或关闭蜂窝通话音频) starts with the modem by default on GNOME. [SMS and SIP](docs/MODEM.md) work independently. |
 | GPS/GNSS | Working | |
 | NFC | Working | |
 | IR TX | Working | |

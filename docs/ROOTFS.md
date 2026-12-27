@@ -36,6 +36,8 @@ Mesa backports are enabled by default, pinning the Mesa library/driver group tog
 
 Both images install the common and server packages, `/opt/orbital`, `orbital.service`, and `rubens-server.target`. Only `rubens-server.target` starts Orbital. The Server image defaults to that target. GNOME adds its packages, GDM and a user-session power-key helper, and defaults to `graphical.target`.
 
+Both images install [rubens-modemmanager](../rootfs/modemmanager-pkg/DEBIAN/control) to satisfy the Debian ModemManager dependency. The package links `mmcli` and the local call and SMS policy to sysmod. The [package builder](../rootfs/build-modemmanager-deb.sh) runs independently for rootfs and sysmod builds. The rootfs builder gives APT a temporary copy in `/run`. Existing installations can use `/mnt/sysmod/glue/modem/rubens-modemmanager.deb`. Only the GNOME image includes Calls, Chatty, callaudiod and feedbackd. See [Mobile networking](MODEM.md).
+
 On GNOME userdata, `sudo systemctl isolate rubens-server.target` stops the display manager and takes the dashboard live. `sudo systemctl isolate graphical.target` returns to GDM. Both targets retain the multi-user services. Isolation changes the running mode until reboot. To set the default for future boots, run `sudo systemctl set-default rubens-server.target` or, on GNOME userdata, `sudo systemctl set-default graphical.target`.
 
 Orbital's root service takes a low-level logind `handle-power-key` block inhibitor before starting the dashboard. The lock lasts for the Orbital process lifetime, including on GNOME userdata where logind's fallback setting is `HandlePowerKey=lock`. The GNOME key helper belongs to the user's graphical session. Check the active lock with `systemd-inhibit --list` while Orbital is running.

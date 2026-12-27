@@ -1,0 +1,12 @@
+Package: rubens-modemmanager
+Version: 1.2
+Architecture: arm64
+Maintainer: Rubens Project <rubens@localhost>
+Depends: libmm-glib0, libgudev-1.0-0, libpolkit-gobject-1-0, polkitd
+Provides: modemmanager
+Conflicts: modemmanager
+Description: ModemManager integration for the Rubens system image
+ Rubens ships ModemManager and its MediaTek plugin on the system partition.
+ Expose the matching mmcli and satisfy desktop clients without installing
+ another daemon that would claim the same system bus name.
+ Link the local handset call and SMS policy from the same system image.

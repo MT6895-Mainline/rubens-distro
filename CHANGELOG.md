@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- GNOME 和 Server 版均预装 `rubens-modemmanager`，旧系统可直接从 sysmod 补装。兼容包 1.2 将 `mmcli` 和授权规则链接到 sysmod。主账户在本机活跃桌面会话中可免密接打电话和收发短信。位置权限和 SSH 会话沿用原策略。
+- GNOME 版加入 Chatty 和 GNOME 电话。修复短信服务启动时序及存储响应解析，主卡在归属网自动请求 IMS 连接。真机已验证主卡 IMS 注册、短信收发及送达回执、主动拨号至振铃和接听来电。SIP 已通过本机回环测试。
+- GNOME 版的主卡通话音频服务 `rubens-call-audio` 改用 C 和 ALSA，默认随基带启停。可[单独关闭通话音频](docs/MODEM.md#开启或关闭蜂窝通话音频)，短信和移动数据不受影响。
+- 修复 Redmi K50 热插拔 SIM 卡后仍显示无卡的问题。基带运行时，卡托状态变化会触发基带重新上电并识别两个卡槽。
 - Linux 内核从 7.3.6 经 7.3.11 升至 7.4，包含 Mali-G610 图形驱动、USB 网络、UFS 存储和内存管理修复。
 - 适配 Linux 7.4 的显示、相机、Wi-Fi 和蜂窝网络接口，修复直连 DSI 面板初始化时的启动崩溃。真机已验证 MDLA 推理与 MVPU 任务并发执行，四颗摄像头均可采集画面。
 - Android Binder 改用内核自带的 Rust 驱动。构建时检查 Binder 配置，打包时核对 MT6895 APUSYS 的内建或模块配置与实际构建清单。

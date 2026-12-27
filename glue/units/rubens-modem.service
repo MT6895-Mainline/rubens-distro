@@ -1,5 +1,6 @@
 [Unit]
 Description=Rubens cellular modem (MediaTek CCCI and MIPC)
+Wants=rubens-simtray.path rubens-call-audio.service
 BindsTo=rubens-modem-owner.service
 After=rubens-modem-owner.service dbus.service ModemManager.service
 Conflicts=ModemManager.service
@@ -9,5 +10,6 @@ ConditionPathExists=/dev/ccci_monitor
 Type=dbus
 BusName=org.freedesktop.ModemManager1
 Environment=LD_LIBRARY_PATH=/mnt/sysmod/glue/modem/lib
+Environment=MTK_SOC_IMS=1
 ExecStart=/mnt/sysmod/glue/modem/sbin/ModemManager --filter-policy=ALLOWLIST-ONLY
 Restart=no

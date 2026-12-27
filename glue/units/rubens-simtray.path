@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch the Rubens SIM tray
+Before=rubens-modem-owner.service
+StopWhenUnneeded=yes
+
+[Path]
+PathModified=/sys/devices/platform/simtray/status

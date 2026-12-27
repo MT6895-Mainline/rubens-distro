@@ -11,7 +11,7 @@ DISTRO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 RUBENS_USER=${RUBENS_USER:-rubens}
 RUBENS_PASS=${RUBENS_PASS:-1234}
 RUBENS_GROUPS=${RUBENS_GROUPS:-video,audio,render,input}
-RUBENS_AUDIO_PKGS=${RUBENS_AUDIO_PKGS:-"alsa-utils alsa-ucm-conf rtkit gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio"}
+RUBENS_AUDIO_PKGS=${RUBENS_AUDIO_PKGS:-"alsa-utils alsa-ucm-conf libasound2t64 libglib2.0-0t64 rtkit gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio"}
 RUBENS_VULKAN_PKGS=${RUBENS_VULKAN_PKGS:-"mesa-vulkan-drivers vulkan-tools"}
 RUBENS_MESA_BACKPORTS=${RUBENS_MESA_BACKPORTS:-1}
 RUBENS_MESA_PKGS=${RUBENS_MESA_PKGS:-"libgbm1 mesa-libgallium libgl1-mesa-dri libegl-mesa0 libglx-mesa0 mesa-vulkan-drivers"}
@@ -23,7 +23,7 @@ case $RUBENS_MESA_BACKPORTS in
 esac
 RUBENS_BASE_PKGS=${RUBENS_BASE_PKGS:-"sudo openssh-server network-manager libgudev-1.0-0 libpolkit-gobject-1-0 polkitd dnsmasq-base nano wpasupplicant bluez wireless-tools iw pipewire wireplumber pipewire-alsa pipewire-pulse vainfo ffmpeg $RUBENS_AUDIO_PKGS $RUBENS_VULKAN_PKGS $RUBENS_MESA_SEL systemd-timesyncd systemd-resolved util-linux-extra e2fsprogs f2fs-tools cpio python3 dmsetup udev kmod libpam-systemd dbus-user-session iproute2 ca-certificates gpsd gpsd-tools"}
 RUBENS_BASE_UNITS=${RUBENS_BASE_UNITS:-"ssh systemd-networkd systemd-resolved bluetooth systemd-timesyncd NetworkManager"}
-RUBENS_GNOME_PKGS="gnome-core gdm3 libglib2.0-bin fprintd libpam-fprintd fonts-noto-cjk"
+RUBENS_GNOME_PKGS="gnome-core gdm3 libglib2.0-bin fprintd libpam-fprintd fonts-noto-cjk gnome-calls chatty callaudiod feedbackd"
 RUBENS_SERVER_PKGS="evtest rfkill kbd libdrm2 qt6-qpa-plugins qt6-svg-plugins qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-templates qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-window fonts-dejavu-core libegl1 libgles2 libgl1 libgl1-mesa-dri libegl-mesa0"
 export RUBENS_GNOME_PKGS RUBENS_SERVER_PKGS
 export RUBENS_USER RUBENS_PASS RUBENS_GROUPS RUBENS_AUDIO_PKGS RUBENS_VULKAN_PKGS
@@ -171,6 +171,8 @@ rubens_build() {
     # a successful mount and its registration in the cleanup array.
     [[ $(chroot "$R" /usr/bin/dpkg --print-architecture) == arm64 ]] ||
         { echo 'Unable to execute arm64 dpkg; check host binfmt support' >&2; return 1; }
+    # Both flavors use the ModemManager and mmcli shipped in sysmod.
+    bash "$DISTRO/rootfs/build-modemmanager-deb.sh" "$R/run/rubens-modemmanager.deb"
     chroot "$R" /usr/bin/env -u TMPDIR HOME=/root LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         DEBIAN_FRONTEND=noninteractive /bin/bash -s -- "$flavor" < "$DISTRO/rootfs/configure-system.sh"
     rm -f -- "$R/usr/sbin/policy-rc.d"

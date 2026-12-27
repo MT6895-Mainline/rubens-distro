@@ -2,7 +2,7 @@
 # Invoked by rubens_build inside the temporary arm64 chroot.
 set -euo pipefail
 flavor=${1:?expected gnome or server}
-packages=( $RUBENS_BASE_PKGS $RUBENS_SERVER_PKGS )
+packages=( $RUBENS_BASE_PKGS $RUBENS_SERVER_PKGS /run/rubens-modemmanager.deb )
 units=( $RUBENS_BASE_UNITS )
 case $flavor in
     gnome) packages+=( $RUBENS_GNOME_PKGS ) ;;

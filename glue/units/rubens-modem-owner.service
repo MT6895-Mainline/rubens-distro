@@ -9,6 +9,7 @@ ConditionPathExists=/dev/ccci_monitor
 [Service]
 Type=exec
 Environment=MTK_CCCI_BOARD=rubens
+Environment=MTK_CCCI_SPEECH=1
 RuntimeDirectory=mtk-ccci
 RuntimeDirectoryMode=0700
 UMask=0077

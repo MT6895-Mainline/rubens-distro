@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 PACKAGES = {
+    "libasound2-dev", "libasound2t64",
     "libgstreamer1.0-dev", "libgstreamer1.0-0",
     "libgstreamer-plugins-base1.0-dev", "libgstreamer-plugins-base1.0-0",
     "libavcodec-dev", "libavcodec61", "libavutil-dev", "libavutil59",
@@ -57,6 +58,8 @@ def main() -> None:
     if (os.environ.get("FPRINT_CROSS_FILE") and os.environ.get("MODEM_CROSS_FILE")
             and (sysroot / "usr/include/gstreamer-1.0/gst/audio/gstaudiodecoder.h").is_file()
             and (sysroot / "usr/include/aarch64-linux-gnu/libavcodec/avcodec.h").is_file()
+            and (sysroot / "usr/lib/aarch64-linux-gnu/pkgconfig/alsa.pc").is_file()
+            and (sysroot / "usr/lib/aarch64-linux-gnu/pkgconfig/gio-unix-2.0.pc").is_file()
             and (os.environ.get("VAAPI_CC") or vaapi_cc.is_file() or host_cc_ready())):
         return
     manifest = sysroot / ".packages"

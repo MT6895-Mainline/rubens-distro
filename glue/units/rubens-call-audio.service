@@ -1,0 +1,21 @@
+[Unit]
+Description=Rubens cellular call audio
+BindsTo=rubens-modem.service
+PartOf=rubens-modem.service
+After=rubens-modem.service
+ConditionPathExists=/usr/bin/gnome-calls
+
+[Service]
+# The GNOME image provisions the handset user with UID 1000. Pass only
+# the speech descriptor instead of changing permissions on CCCI devices.
+User=1000
+SupplementaryGroups=audio
+OpenFile=/dev/ccci_aud:speech
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+ExecStart=/mnt/sysmod/glue/libexec/rubens-call-audio
+Restart=on-failure
+RestartSec=3

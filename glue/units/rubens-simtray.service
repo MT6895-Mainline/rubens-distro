@@ -1,0 +1,10 @@
+[Unit]
+Description=Rescan both Rubens SIM slots after a tray change
+# Wait for any previous power cycle to finish before handling another edge.
+After=rubens-modem.service
+
+[Service]
+Type=oneshot
+# MD1 caches slot presence. Restart the owner together with ModemManager,
+# without starting a stopped modem or replacing a pending stop job.
+ExecStart=/usr/bin/systemctl --no-block --job-mode=fail try-restart rubens-modem.service

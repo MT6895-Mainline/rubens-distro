@@ -10,6 +10,16 @@ check 'CCMNI data interface' test -d /sys/class/net/ccmni0
 if systemctl is-active --quiet rubens-modem-owner.service; then
     check 'MD1 ready' grep -q '^md1:4 ' /sys/kernel/ccci/boot
     check 'MediaTek ModemManager' systemctl is-active --quiet rubens-modem.service
+    check 'SIM tray watch' systemctl is-active --quiet rubens-simtray.path
+    if [ -x /usr/bin/gnome-calls ]; then
+        audio=rubens-call-audio.service
+        if [ "$(systemctl show -p LoadState --value "$audio")" = masked ]; then
+            echo '      Cellular call audio is masked'
+        else
+            check 'Cellular call audio' systemctl is-active --quiet "$audio"
+        fi
+        check 'MD1 speech PCM' grep -q 'Hostless_Speech' /proc/asound/pcm
+    fi
 else
-    check 'MD1 idle' grep -q '^md1:0 ' /sys/kernel/ccci/boot
+    check 'MD1 idle' grep -q '^md1:[01] ' /sys/kernel/ccci/boot
 fi

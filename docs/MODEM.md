@@ -1,14 +1,38 @@
 # Redmi K50 移动网络
 
+| 功能 | 状态 | 说明 |
+| --- | :---: | --- |
+| 4G / 5G 移动数据 | ✅ | GNOME 和 Server 均支持 |
+| SIM 卡热插拔 | ✅ | 插回卡托后自动重新识卡 |
+| 双卡识别 | ✅ | 副卡通话和短信未验证 |
+| 主卡 IMS 注册 | ✅ | 无需开启移动数据 |
+| 主卡短信收发及送达回执 | ✅ | GNOME 版使用 Chatty |
+| 主卡来电响铃、接听和挂断 | ✅ | GNOME 电话 |
+| 主卡主动拨号 | ✅ | 已验证到振铃 |
+| 蜂窝通话双向语音 | 待复测 | [GNOME 版默认随基带启动](#开启或关闭蜂窝通话音频) |
+| SIP 网络电话 | 仅本机回环通过 | 外部账户未验证 |
+
+## 启动基带
+
 将 SIM 卡插入卡槽 1，在手机终端运行下面的命令启动基带。
 
 ```sh
 sudo systemctl start rubens-modem.service
 ```
 
-稍等片刻，打开 GNOME **设置 → 移动网络**，开启**移动数据**。首次连接时按提示选择运营商的接入点（APN）。
+GNOME 版在 **设置 → 移动网络** 中开启**移动数据**，首次连接时按提示选择接入点（APN）。Server 版使用 [nmcli](#server-版连接移动数据)。
 
 要立即关闭基带，运行 `sudo systemctl stop rubens-modem.service`。
+
+## 开启或关闭蜂窝通话音频
+
+GNOME 版默认随基带开启通话音频。关闭后蜂窝电话接通时无声，短信和移动数据不受影响。
+
+| 操作 | 命令 |
+| --- | --- |
+| 关闭并禁止随基带启动 | `sudo systemctl mask --now rubens-call-audio.service` |
+| 恢复随基带启动 | `sudo systemctl unmask rubens-call-audio.service` |
+| 基带已运行时立即开启 | `sudo systemctl start rubens-call-audio.service` |
 
 ## 开机自启
 
