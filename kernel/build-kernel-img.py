@@ -589,12 +589,23 @@ def stage_modules(stage, kernel):
     # Kbuild lists objects in link order. Ignore stale .ko files from previous configurations.
     order = (kernel / "modules.order").read_text().splitlines()
     modules = [Path(entry).with_suffix(".ko") for entry in order]
+    apusys = Path("drivers/misc/mediatek/apusys/mtk-apusys.ko")
+    apusys_builtin = "CONFIG_MTK_APUSYS_MT6895=y" in config
+    apusys_module = "CONFIG_MTK_APUSYS_MT6895=m" in config
+    if apusys_builtin == apusys_module:
+        raise ValueError("Rubens requires CONFIG_MTK_APUSYS_MT6895=y or =m")
+    if apusys_builtin != (f"kernel/{apusys}" in builtins):
+        raise ValueError(f"modules.builtin disagrees with CONFIG_MTK_APUSYS_MT6895 for kernel/{apusys}")
+    apusys_entries = [entry for entry, path in zip(order, modules) if path == apusys]
+    if apusys_module != bool(apusys_entries):
+        raise ValueError(f"modules.order disagrees with CONFIG_MTK_APUSYS_MT6895 for {apusys}")
+    if apusys_module and apusys_entries not in ([str(apusys.with_suffix(".o"))], [str(apusys)]):
+        raise ValueError(f"expected one entry for {apusys} in modules.order, found {apusys_entries}")
     for protocol in ("rfcomm", "bnep"):
         module = Path(f"net/bluetooth/{protocol}/{protocol}.ko")
         if f"CONFIG_BT_{protocol.upper()}=y" not in config and module not in modules:
             raise ValueError(f"build Bluetooth {protocol} support before packaging")
     for module in ("drivers/gpu/drm/panthor/panthor.ko", "drivers/input/misc/aw8697.ko",
-                   "drivers/misc/mediatek/apusys/mtk-apusys.ko",
                    "sound/soc/codecs/tfa98xx/snd-soc-tfa98xx.ko",
                    "sound/soc/mediatek/mt6895/mt6895-mt6368.ko"):
         if Path(module) not in modules:

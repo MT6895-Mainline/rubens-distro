@@ -48,7 +48,7 @@ sudo rubens-test --full i2c
 sudo rubens-test --full wireless
 ```
 
-The default `i2c` section checks 19 client names and driver bindings, including the five secondary MT6375 addresses. `power` reads battery capacity, voltage and temperature. `usb` checks Type-C roles and the cumulative RX/TX error counters on usb0. It expects device and sink roles for a configured gadget and reports skipped checks when disconnected. `kernel` checks the taint mask and scans the current boot's kernel journal for faults and DMA or I²C timeouts.
+The default `i2c` section checks 19 client names and driver bindings, including the five secondary MT6375 addresses. `power` reads battery capacity, voltage and temperature. `usb` checks Type-C roles and the cumulative RX/TX error counters on usb0. It expects device and sink roles for a configured gadget and reports skipped checks when disconnected. `kernel` checks the taint mask and scans the current boot's kernel journal for faults and DMA or I²C timeouts. It also flags Panthor queue and firmware timeouts, GPU faults and failed tiler heap extensions. Reaching a heap limit and falling back to incremental rendering is allowed.
 
 Use `--full` with the peripherals idle. It runs sections serially with a 60 second default timeout per section. When running all sections it checks the kernel log last. The following extra checks run only when their section is selected.
 

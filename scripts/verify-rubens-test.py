@@ -252,14 +252,40 @@ check {name} true
 
     (checks / "kernel.sh").write_text("journalctl() { cat messages; }\n" + section("kernel"))
     put("proc/sys/kernel/tainted", "0")
-    put("messages", "ramoops: ready\npit_debug: 1")
+    gpu = "panthor 13000000.gpu: [drm] "
+    healthy = "\n".join((
+        "ramoops: ready", "pit_debug: 1",
+        gpu + "XAGA-OOM: grown cs0 ret=0 va=0x80000fc00200",
+        gpu + "XAGA-OOM: grown cs0 ret=-12 va=0x0",  # -ENOMEM at max_chunks
+        gpu + "Firmware protected mode entry is not supported, ignoring",
+        "other-device: job timeout: 100 ms",
+    ))
+    put("messages", healthy)
     run("kernel")
-    for line in ("BUG: bad", "Oops: bad", "mtk-i2c: transfer timeout", "DMA warm reset timeout"):
+    gpu_faults = (
+        "Failed to extend the tiler heap",
+        "Failed to extend the tiler heap ret=-22 pid=1266 comm=plasmashell csg=7 cs=0",
+        "job timeout: pid=2300, comm=tiler, seqno=3",
+        "*ERROR* FW ping timeout, scheduling a reset",
+        "CSG slot 7 progress timeout",
+        "CSG 3 update request timedout",
+        "CS_FATAL: pid=1266, comm=plasmashell",
+        "CS_FAULT: pid=1266, comm=plasmashell",
+        "GPU Fault in protected mode",
+        "Unhandled Page fault in AS1 at VA 0x0000000000000040",
+        "Failed to boot MCU (status=fatal)",
+        "Failed to request GPUEB GPU power-on: -110",
+        "Soft reset timeout",
+    )
+    for line in ("BUG: bad", "Oops: bad", "mtk-i2c: transfer timeout", "DMA warm reset timeout",
+                 *(gpu + msg for msg in gpu_faults)):
         put("messages", line)
-        assert "FAIL  Boot log" in run("kernel", status=1)
+        output = run("kernel", status=1)
+        assert "FAIL  Boot log" in output and line in output, output
+    put("messages", healthy)
     put("proc/sys/kernel/tainted", "512")
     assert "FAIL  Kernel untainted" in run("kernel", status=1)
-    print("PASS disconnected and configured USB, error counters, taint and kernel faults")
+    print("PASS USB, error counters, taint, kernel faults and Panthor errors vs heap fallback")
 
 
 def verify_transfers():
