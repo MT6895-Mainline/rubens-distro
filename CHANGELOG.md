@@ -6,7 +6,7 @@
 本文档格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 本项目遵循[语义化版本规范](https://semver.org/spec/v2.0.0.html)。
 
-## Unreleased
+## 1.1 - 2026-12-30
 
 ### 新增
 
@@ -27,6 +27,24 @@
 - **CPU 高负载性能**：高负载时自动提高内存（DRAM）最低频率，避免纯 CPU 负载下内存卡在低频档位拖慢性能。
 - **内核升至 Linux 7.4**：从 7.3.6 经 7.3.11 升级至 7.4，带来图形、USB 网络、UFS 存储和内存管理修复，并完成适配。
 - **图形内存回收**：重新启用图形内存回收，并将 GPU 映射缓冲区的回收移到后台线程处理。
+
+### 旧版本 RootFS 迁移指南
+
+若仍在使用 `1.0` 的 `userdata` 根文件系统，先通过 `sudo rubens-kernel-update.py` 将 `cust` 升级至 `1.1` 并重启，随后按对应版本执行补装命令即可（无需重刷 `userdata`）：
+
+- **GNOME 版**（安装 `rubens-modemmanager` 兼容包及电话、短信应用）：
+
+  ```sh
+  sudo apt update
+  sudo apt install --no-install-recommends /mnt/sysmod/glue/modem/rubens-modemmanager.deb gnome-calls chatty callaudiod feedbackd
+  ```
+
+- **Server 版**（仅安装 `rubens-modemmanager` 兼容包，提供 `mmcli` 与本地策略）：
+
+  ```sh
+  sudo apt update
+  sudo apt install --no-install-recommends /mnt/sysmod/glue/modem/rubens-modemmanager.deb
+  ```
 
 
 ## 1.0 - 2026-12-21

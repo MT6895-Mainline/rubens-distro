@@ -60,7 +60,7 @@ At runtime the system depends on the following stock partitions **read-only** (t
 ```sh
 fastboot flash boot boot.img
 fastboot flash userdata debian-trixie-rubens-server-<YYYYMMDD>.simg
-fastboot flash cust kernel-0.1+.img
+fastboot flash cust kernel-<version>.img
 fastboot reboot
 ```
 
